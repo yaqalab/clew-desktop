@@ -171,14 +171,14 @@
           <label class="check"><input id="login" type="checkbox" /> <span>Start when I sign in</span> <button type="button" class="info" data-tip="In the tray, without a window.">i</button></label>
           <span class="actions"><button id="open-app">Open Clew</button></span>
 
+          <span class="label">Developer tools <button type="button" class="info" data-tip="They show everything an open vault holds to anyone at this computer: leave them off on a shared computer.">i</button></span>
+          <label class="check wide"><input id="devtools" type="checkbox" /> <span>Show <em>Toggle Developer Tools</em> in the View menu</span></label>
+          <p class="muted wide" id="devtools-note" hidden></p>
+
           <span class="label">Clew’s folder <button type="button" class="info" data-tip="Where Clew keeps an encrypted copy of each vault on this computer.">i</button></span>
           <code id="folder-root" class="path"></code>
           <span class="actions"><button id="folder-open">Open</button> <button id="folder-move">Move…</button></span>
           <p class="muted wide" id="folder-note" hidden></p>
-
-          <span class="label">Developer tools <button type="button" class="info" data-tip="They show everything an open vault holds to anyone at this computer: leave them off on a shared computer.">i</button></span>
-          <label class="check wide"><input id="devtools" type="checkbox" /> <span>Show <em>Toggle Developer Tools</em> in the View menu</span></label>
-          <p class="muted wide" id="devtools-note" hidden></p>
         </div>
 
         <h3>Programs connected to Clew <button type="button" class="info" data-tip="Programs on this computer allowed to use Clew. Disconnect one you no longer use; Yaqatw for Word goes with Remove.">i</button></h3>
@@ -189,7 +189,7 @@
           <div class="r" id="update-sites"></div>
           <span class="label">Status</span>
           <span class="muted" id="update-state" role="status"></span>
-          <span class="actions"><button id="restart-update" hidden>Restart to update</button> <button id="check-updates">Check for updates</button></span>
+          <span class="row"><button id="restart-update" hidden>Restart to update</button> <button id="check-updates">Check for updates</button></span>
           <div class="r" id="releases-note" hidden>
             <span class="label">If updates fail</span>
             <span class="wide"><a id="releases-link" target="_blank" rel="noopener">Get the latest installer</a> <button type="button" class="info" data-tip="Install it over this one: your data stays.">i</button></span>

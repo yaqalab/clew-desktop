@@ -261,9 +261,46 @@ p.actions {
 .row > .grow {
   flex: 1;
 }
-/* Updates: each site's lines under one another. */
+/* Updates: one line per app, its version and date, then icons with a tip (settings.js `badge`). */
 #update-sites .muted {
   margin: 0;
+}
+.version {
+  gap: 6px;
+}
+.info.badge {
+  width: auto;
+  height: auto;
+  min-height: 18px;
+  gap: 3px;
+  grid-auto-flow: column;
+  padding: 0 2px;
+  border: none;
+  border-radius: 4px;
+  font: inherit;
+  color: var(--soft);
+}
+.info.badge.ok {
+  color: var(--ok);
+}
+.info.badge.warn {
+  color: var(--warn);
+}
+.info.badge:hover,
+.info.badge:focus-visible {
+  background: color-mix(in srgb, CanvasText 8%, transparent);
+}
+.info.badge svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.info.badge span {
+  font-weight: 600;
 }
 
 /* An (i) with an explanation: the tip shows on hover or focus (settings.js `showTip`). */
