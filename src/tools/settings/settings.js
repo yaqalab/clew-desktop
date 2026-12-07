@@ -115,14 +115,7 @@ async function load() {
 // Rendering
 
 function renderAll() {
-  const banner = $('engine-problem');
-  if (snap.state !== 'running') {
-    banner.hidden = false;
-    banner.textContent =
-      snap.state === 'missing'
-        ? 'The audio server is not installed with this copy of Clew. Reinstall Clew.'
-        : `The audio server is ${snap.state}${snap.problem ? `: ${snap.problem}` : ''}.`;
-  } else banner.hidden = true;
+  renderBanner();
   for (const b of document.querySelectorAll('main button:not(.info), main input, main select')) {
     // The app's own rows (`data-app`) do not depend on the audio server; explanations never do.
     if (!b.closest('[data-app]')) b.disabled = snap.state !== 'running';
@@ -130,6 +123,18 @@ function renderAll() {
   renderSettings();
   renderStatus();
   $('about').textContent = `Clew tools ${snap.version || ''}${snap.settingsFile ? ` · settings: ${snap.settingsFile}` : ''}`;
+}
+
+/** The audio server's problem, above the tabs that need it (not General, `data-app`). */
+function renderBanner() {
+  const banner = $('engine-problem');
+  const shown = document.querySelector('[role=tabpanel]:not([hidden])');
+  banner.hidden = !snap || snap.state === 'running' || Boolean(shown?.hasAttribute('data-app'));
+  if (banner.hidden) return;
+  banner.textContent =
+    snap.state === 'missing'
+      ? 'The audio server is not installed with this copy of Clew. Reinstall Clew.'
+      : `The audio server is ${snap.state}${snap.problem ? `: ${snap.problem}` : ''}.`;
 }
 
 function renderSettings() {
@@ -805,6 +810,7 @@ window.tools.word().then(renderWord);
 function showTab(name) {
   for (const b of document.querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const p of document.querySelectorAll('[role=tabpanel]')) p.hidden = p.id !== name;
+  renderBanner();
   if (name === 'dictation') run(async () => (models = await window.tools.call('dictation.models'))).then(renderModels);
 }
 for (const b of document.querySelectorAll('[role=tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
