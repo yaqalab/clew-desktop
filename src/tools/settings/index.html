@@ -11,11 +11,11 @@
   </head>
   <body>
     <nav role="tablist" aria-label="Settings">
-      <button role="tab" data-tab="audio" aria-selected="true">Audio</button>
+      <button role="tab" data-tab="general" aria-selected="true">General</button>
+      <button role="tab" data-tab="audio">Audio</button>
       <button role="tab" data-tab="conversion">Conversion</button>
       <button role="tab" data-tab="dictation">Dictation</button>
       <button role="tab" data-tab="analysis">Analysis</button>
-      <button role="tab" data-tab="general">General</button>
     </nav>
 
     <!-- Each section is a form of rows (`.rows`): a label, its value, then its buttons on the right.
@@ -23,13 +23,60 @@
     <main>
       <p id="engine-problem" class="banner" hidden></p>
 
+      <!-- General: the app's own settings, none of which needs the audio server (`data-app`) -->
+      <section role="tabpanel" id="general" data-app>
+        <h2>General</h2>
+        <div class="rows">
+          <span class="label">Clew</span>
+          <label class="check"><input id="login" type="checkbox" /> <span>Start when I sign in</span> <button type="button" class="info" data-tip="In the tray, without a window.">i</button></label>
+          <span class="actions"><button id="open-app">Open Clew</button></span>
+
+          <span class="label">Developer tools <button type="button" class="info" data-tip="They show everything an open vault holds to anyone at this computer: leave them off on a shared computer.">i</button></span>
+          <label class="check wide"><input id="devtools" type="checkbox" /> <span>Show <em>Toggle Developer Tools</em> in the View menu</span></label>
+          <p class="muted wide" id="devtools-note" hidden></p>
+
+          <span class="label">Clew’s folder <button type="button" class="info" data-tip="Where Clew keeps an encrypted copy of each vault on this computer.">i</button></span>
+          <code id="folder-root" class="path"></code>
+          <span class="actions"><button id="folder-open">Open</button> <button id="folder-move">Move…</button></span>
+          <p class="muted wide" id="folder-note" hidden></p>
+        </div>
+
+        <h3>Programs connected to Clew <button type="button" class="info" data-tip="Programs on this computer allowed to use Clew. Disconnect one you no longer use; Yaqatw for Word goes with Remove.">i</button></h3>
+        <div class="rows" id="clients"></div>
+
+        <h3>Updates <button type="button" class="info" id="updates-tip">i</button></h3>
+        <div class="rows">
+          <div class="r" id="update-sites"></div>
+          <span class="label">Status</span>
+          <span class="muted" id="update-state" role="status"></span>
+          <span class="row"><button id="restart-update" hidden>Restart to update</button> <button id="check-updates">Check for updates</button></span>
+          <div class="r" id="releases-note" hidden>
+            <span class="label">If updates fail</span>
+            <span class="wide"><a id="releases-link" target="_blank" rel="noopener">Get the latest installer</a> <button type="button" class="info" data-tip="Install it over this one: your data stays.">i</button></span>
+          </div>
+        </div>
+
+        <h3>Activity</h3>
+        <pre id="log" class="log"></pre>
+        <p class="muted" id="about"></p>
+
+        <h3>Remove all Clew data <button type="button" class="info" data-tip="Deletes the vaults, yaqatw’s storage and Clew’s folder from this computer, with a backup first if you want one.">i</button></h3>
+        <div class="rows">
+          <span class="lead">For a shared or borrowed computer</span>
+          <span class="actions"><button id="wipe-open" class="danger">Remove all Clew data…</button></span>
+        </div>
+      </section>
+
       <!-- Audio ------------------------------------------------------------------------------ -->
-      <section role="tabpanel" id="audio">
+      <section role="tabpanel" id="audio" hidden>
         <h2>Audio server <button type="button" class="info" data-tip="Lets Clew list and play the recordings in your folders. Nothing is uploaded.">i</button></h2>
         <div class="rows">
           <span class="label">Server</span>
           <span id="server-state" class="state"></span>
           <span class="actions"><button id="server-toggle"></button></span>
+
+          <label class="label" for="linkHours">Play links last</label>
+          <span class="row wide"><input id="linkHours" type="number" min="1" max="168" /> hours</span>
 
           <label class="label" for="port">Port</label>
           <input id="port" class="wide" type="number" min="1024" max="65535" />
@@ -37,9 +84,6 @@
           <span class="label">Address</span>
           <code id="address"></code>
           <span class="actions"><button id="address-copy">Copy</button></span>
-
-          <label class="label" for="linkHours">Play links last</label>
-          <span class="row wide"><input id="linkHours" type="number" min="1" max="168" /> hours</span>
 
           <span class="label">Secret <button type="button" class="info" data-tip="Paste it in Clew under From the audio server…. A new secret stops the old one at once.">i</button></span>
           <code id="secret" class="secret">••••••••••••••••</code>
@@ -141,11 +185,11 @@
 
           <label class="check wide"><input id="analysisEnabled" type="checkbox" /> <span>Start with the audio server</span></label>
 
-          <label class="label" for="analysisPort">Port</label>
-          <input id="analysisPort" class="wide" type="number" min="1024" max="65535" />
-
           <label class="label" for="analysisTimeout">One run may take</label>
           <span class="row wide"><input id="analysisTimeout" type="number" min="10" /> seconds</span>
+
+          <label class="label" for="analysisPort">Port</label>
+          <input id="analysisPort" class="wide" type="number" min="1024" max="65535" />
 
           <span class="label">Key <button type="button" class="info" data-tip="Paste it in Clew under Analysis › Start › On this computer › Connect.">i</button></span>
           <code id="ana-key" class="secret">••••••••••••••••</code>
@@ -160,50 +204,6 @@
           <span class="label">Your R scripts <button type="button" class="info" data-tip="Optional: a folder of your own R scripts.">i</button></span>
           <code id="analysisScripts" class="path"></code>
           <span class="actions"><button id="scripts-pick">Choose…</button> <button id="scripts-clear">Clear</button></span>
-        </div>
-      </section>
-
-      <!-- General: the app's own settings, none of which needs the audio server (`data-app`) -->
-      <section role="tabpanel" id="general" data-app hidden>
-        <h2>General</h2>
-        <div class="rows">
-          <span class="label">Clew</span>
-          <label class="check"><input id="login" type="checkbox" /> <span>Start when I sign in</span> <button type="button" class="info" data-tip="In the tray, without a window.">i</button></label>
-          <span class="actions"><button id="open-app">Open Clew</button></span>
-
-          <span class="label">Developer tools <button type="button" class="info" data-tip="They show everything an open vault holds to anyone at this computer: leave them off on a shared computer.">i</button></span>
-          <label class="check wide"><input id="devtools" type="checkbox" /> <span>Show <em>Toggle Developer Tools</em> in the View menu</span></label>
-          <p class="muted wide" id="devtools-note" hidden></p>
-
-          <span class="label">Clew’s folder <button type="button" class="info" data-tip="Where Clew keeps an encrypted copy of each vault on this computer.">i</button></span>
-          <code id="folder-root" class="path"></code>
-          <span class="actions"><button id="folder-open">Open</button> <button id="folder-move">Move…</button></span>
-          <p class="muted wide" id="folder-note" hidden></p>
-        </div>
-
-        <h3>Programs connected to Clew <button type="button" class="info" data-tip="Programs on this computer allowed to use Clew. Disconnect one you no longer use; Yaqatw for Word goes with Remove.">i</button></h3>
-        <div class="rows" id="clients"></div>
-
-        <h3>Updates <button type="button" class="info" id="updates-tip">i</button></h3>
-        <div class="rows">
-          <div class="r" id="update-sites"></div>
-          <span class="label">Status</span>
-          <span class="muted" id="update-state" role="status"></span>
-          <span class="row"><button id="restart-update" hidden>Restart to update</button> <button id="check-updates">Check for updates</button></span>
-          <div class="r" id="releases-note" hidden>
-            <span class="label">If updates fail</span>
-            <span class="wide"><a id="releases-link" target="_blank" rel="noopener">Get the latest installer</a> <button type="button" class="info" data-tip="Install it over this one: your data stays.">i</button></span>
-          </div>
-        </div>
-
-        <h3>Activity</h3>
-        <pre id="log" class="log"></pre>
-        <p class="muted" id="about"></p>
-
-        <h3>Remove all Clew data <button type="button" class="info" data-tip="Deletes the vaults, yaqatw’s storage and Clew’s folder from this computer, with a backup first if you want one.">i</button></h3>
-        <div class="rows">
-          <span class="lead">For a shared or borrowed computer</span>
-          <span class="actions"><button id="wipe-open" class="danger">Remove all Clew data…</button></span>
         </div>
       </section>
     </main>

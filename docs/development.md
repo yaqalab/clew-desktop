@@ -353,9 +353,9 @@ version (`tools/VERSION`) and tests.
   folders, start/stop, dictation, analysis, start at login, quit). Closing Clew's window hides it;
   *Quit Clew* stops everything. The installed app starts at login from its first run (in the
   tray, `--hidden`); a development or test run never registers itself.
-- **Settings window** ([src/tools/settings/](../src/tools/settings/)): Audio, Conversion, Dictation,
-  Analysis, General (start at login, Word, connected programs, updates, developer tools,
-  activity).
+- **Settings window** ([src/tools/settings/](../src/tools/settings/)): General (start at login,
+  developer tools, Clew's folder, connected programs, updates, activity), then Audio,
+  Conversion, Dictation, Analysis. The audio server's problem banner shows on those four only.
 - **Remove all Clew data from this computer** (Settings › General; [src/wipe.js](../src/wipe.js)):
   the profile, Clew's folder (optional) and the updater's downloads. An optional backup first:
   an AES-256 zip ([src/zip-aes.js](../src/zip-aes.js), WinZip AE-2, ZIP64 when needed; printable
