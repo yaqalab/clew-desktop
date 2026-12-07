@@ -5,12 +5,14 @@
 //
 // Sources come from the same place as for a build: `.sources/<name>` (run `npm run sources`
 // first), or a local checkout (`CLEW_PATH=../ariadne`, `sites.local.json`). Install the app's
-// dependencies there first (`npm run build:sites` does, or `npm ci` in the app).
+// dependencies there first (`npm run build:sites` does, or `npm ci` in the app). A clone in
+// `.sources/` is first brought to the tip of its ref, and reinstalled when its lockfile changed
+// (`--no-update` skips that); a local checkout is used as it is.
 import { spawn } from 'node:child_process';
 import { existsSync, watch } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
-import { ROOT, childEnv, fail, loadSites, run, upperDrive } from './lib.mjs';
+import { ROOT, childEnv, fail, git, loadSites, run, updateClone, upperDrive } from './lib.mjs';
 import { launchElectron } from './electron.mjs';
 
 const RUNNERS = {
@@ -89,14 +91,56 @@ function restartElectron(reason) {
 process.on('SIGINT', () => stopAll(130));
 process.on('SIGTERM', () => stopAll(143));
 
-const sites = loadSites(process.argv.slice(2).filter((a) => !a.startsWith('--')));
+/**
+ * A clone in `.sources/` follows its ref: brought to its tip before the dev server starts, its
+ * dependencies installed again when the lockfile changed. Offline, the clone is used as it is.
+ */
+async function freshen(site) {
+  let moved;
+  try {
+    moved = updateClone(site);
+  } catch (err) {
+    console.warn(`[${site.name}] ⚠ could not update .sources/${site.name}, using it as it is: ${err.message.split('\n')[0]}`);
+    return;
+  }
+  const { before, after } = moved;
+  if (before === after) {
+    console.log(`[${site.name}] ${site.ref} @ ${after.slice(0, 12)} (up to date)`);
+    return;
+  }
+  console.log(`[${site.name}] ${site.ref}: ${before ? before.slice(0, 12) : 'new clone'} → ${after.slice(0, 12)}`);
+  let lockChanged = true;
+  try {
+    lockChanged = !before || git(['diff', '--name-only', before, after, '--', 'package-lock.json'], site.dir) !== '';
+  } catch {
+    // The old commit is gone: install to be safe.
+  }
+  if (lockChanged || !existsSync(join(site.dir, 'node_modules'))) {
+    await run(site.installCommand || 'npm ci', { cwd: site.dir, label: site.name });
+  }
+}
+
+const args = process.argv.slice(2);
+const sites = loadSites(args.filter((a) => !a.startsWith('--')));
+// Before anything moves: a dev run already going uses these clones, and an update or install
+// under its servers would break it.
+for (const site of sites) {
+  if (await portOpen(site.devPort)) fail(`[${site.name}] port ${site.devPort} is already in use (is a dev run still going?)`);
+}
+for (const site of sites) {
+  if (site.local) {
+    const sha = git(['rev-parse', 'HEAD'], site.dir, { check: false });
+    console.log(`[${site.name}] local checkout ${site.dir}${sha ? ` @ ${sha.slice(0, 12)}` : ''}`);
+  } else if (!args.includes('--no-update')) {
+    await freshen(site);
+  }
+}
 for (const site of sites) {
   if (!existsSync(join(site.dir, 'node_modules'))) {
     fail(`[${site.name}] no node_modules in ${site.dir}: run "npm run sources && npm run build:sites" or install it.`);
   }
   const runner = RUNNERS[site.devServer];
   if (!runner) fail(`[${site.name}] unknown devServer "${site.devServer}"`);
-  if (await portOpen(site.devPort)) fail(`[${site.name}] port ${site.devPort} is already in use`);
   if (site.devPrepare) await run(site.devPrepare, { cwd: site.dir, label: site.name });
 
   console.log(`[dev] starting ${site.name} (${site.devServer}) on http://localhost:${site.devPort} → https://${site.host}`);
