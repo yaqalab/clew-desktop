@@ -307,7 +307,10 @@ installer.
 ## Dev mode
 
 `npm run dev` starts, for each app, its own dev server from its source folder, without editing
-the app's repo:
+the app's repo. A clone in `.sources/` is first brought to the tip of its ref, with `npm ci`
+again when its lockfile changed (`npm run dev -- --no-update` skips that, and offline it is
+used as it is); a local checkout is used as it is. It stops before touching anything when a
+dev port is taken, since a dev run still going uses those folders.
 
 - **Clew**: Vite, through [dev/vite-dev.mjs](../dev/vite-dev.mjs): the app's own `vite.config.ts`,
   with the port fixed (5173) and HMR pointed at `ws://localhost:5173`.

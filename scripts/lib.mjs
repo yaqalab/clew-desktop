@@ -1,6 +1,6 @@
 // Shared by the pipeline scripts: the site list (with local overrides), and running commands.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -106,6 +106,28 @@ export function git(args, cwd, { check = true } = {}) {
     throw new Error(`git ${args.join(' ')} failed in ${cwd ?? ROOT}:\n${r.stderr || r.stdout}`);
   }
   return (r.stdout || '').trim();
+}
+
+/**
+ * Brings the clone in `.sources/<name>` to the tip of its ref (shallow), cloning it the first
+ * time. Untracked files go; ignored ones (node_modules, .env) stay, so rebuilds are fast.
+ * Returns the commit before (null for a new clone) and after.
+ */
+export function updateClone(site) {
+  if (!existsSync(site.dir)) {
+    mkdirSync(site.dir, { recursive: true });
+    git(['init', '--quiet'], site.dir);
+    git(['remote', 'add', 'origin', site.repo], site.dir);
+  } else if (!existsSync(join(site.dir, '.git'))) {
+    throw new Error(`${site.dir} exists but is not a Git checkout; remove it and run again.`);
+  } else {
+    git(['remote', 'set-url', 'origin', site.repo], site.dir);
+  }
+  const before = git(['rev-parse', '--verify', '--quiet', 'HEAD'], site.dir, { check: false }) || null;
+  git(['fetch', '--depth', '1', '--quiet', 'origin', site.ref], site.dir);
+  git(['checkout', '--quiet', '--force', '--detach', 'FETCH_HEAD'], site.dir);
+  git(['clean', '-fdq'], site.dir);
+  return { before, after: git(['rev-parse', 'HEAD'], site.dir) };
 }
 
 export function fail(message) {
