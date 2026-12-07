@@ -9,7 +9,8 @@
 // `.sources/` is first brought to the tip of its ref, and reinstalled when its lockfile changed
 // (`--no-update` skips that); a local checkout is used as it is.
 import { spawn } from 'node:child_process';
-import { existsSync, watch } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { ROOT, childEnv, fail, git, loadSites, run, updateClone, upperDrive } from './lib.mjs';
@@ -64,7 +65,7 @@ function stopAll(code = 0) {
 }
 
 function startElectron() {
-  electron = launchElectron([], { CLEW_DESKTOP_DEV: '1' });
+  electron = launchElectron(electronArgs, { CLEW_DESKTOP_DEV: '1' });
   const self = electron;
   self.on('exit', () => {
     if (electron === self && !stopping) {
@@ -92,35 +93,41 @@ process.on('SIGINT', () => stopAll(130));
 process.on('SIGTERM', () => stopAll(143));
 
 /**
- * A clone in `.sources/` follows its ref: brought to its tip before the dev server starts, its
- * dependencies installed again when the lockfile changed. Offline, the clone is used as it is.
+ * A clone in `.sources/` follows its ref: brought to its tip before the dev server starts.
+ * Offline, the clone is used as it is.
  */
-async function freshen(site) {
-  let moved;
+function freshen(site) {
   try {
-    moved = updateClone(site);
+    const { before, after } = updateClone(site);
+    console.log(
+      before === after
+        ? `[${site.name}] ${site.ref} @ ${after.slice(0, 12)} (up to date)`
+        : `[${site.name}] ${site.ref}: ${before ? before.slice(0, 12) : 'new clone'} → ${after.slice(0, 12)}`,
+    );
   } catch (err) {
-    console.warn(`[${site.name}] ⚠ could not update .sources/${site.name}, using it as it is: ${err.message.split('\n')[0]}`);
-    return;
-  }
-  const { before, after } = moved;
-  if (before === after) {
-    console.log(`[${site.name}] ${site.ref} @ ${after.slice(0, 12)} (up to date)`);
-    return;
-  }
-  console.log(`[${site.name}] ${site.ref}: ${before ? before.slice(0, 12) : 'new clone'} → ${after.slice(0, 12)}`);
-  let lockChanged = true;
-  try {
-    lockChanged = !before || git(['diff', '--name-only', before, after, '--', 'package-lock.json'], site.dir) !== '';
-  } catch {
-    // The old commit is gone: install to be safe.
-  }
-  if (lockChanged || !existsSync(join(site.dir, 'node_modules'))) {
-    await run(site.installCommand || 'npm ci', { cwd: site.dir, label: site.name });
+    console.warn(`[${site.name}] ⚠ could not update .sources/${site.name}, using it as it is: ${err.message.split('\n')[0]}`);
   }
 }
 
+/**
+ * The clone's dependencies match its lockfile: installed again when the lockfile is not the one
+ * the last install finished with (an update moved it, or an install stopped halfway). The mark
+ * is written only once the install has finished; `npm ci` removes node_modules, mark included.
+ */
+async function installIfStale(site) {
+  const lock = join(site.dir, 'package-lock.json');
+  if (!existsSync(lock)) return;
+  const want = createHash('sha256').update(readFileSync(lock)).digest('hex');
+  const mark = join(site.dir, 'node_modules', '.clew-desktop-lock');
+  if (existsSync(mark) && readFileSync(mark, 'utf8').trim() === want) return;
+  console.log(`[${site.name}] dependencies do not match package-lock.json: installing`);
+  await run(site.installCommand || 'npm ci', { cwd: site.dir, label: site.name });
+  writeFileSync(mark, `${want}\n`);
+}
+
 const args = process.argv.slice(2);
+// Other flags go to Electron, e.g. `npm run dev -- --user-data-dir=<folder>` for a profile of its own.
+const electronArgs = args.filter((a) => a.startsWith('--') && a !== '--no-update');
 const sites = loadSites(args.filter((a) => !a.startsWith('--')));
 // Before anything moves: a dev run already going uses these clones, and an update or install
 // under its servers would break it.
@@ -132,7 +139,8 @@ for (const site of sites) {
     const sha = git(['rev-parse', 'HEAD'], site.dir, { check: false });
     console.log(`[${site.name}] local checkout ${site.dir}${sha ? ` @ ${sha.slice(0, 12)}` : ''}`);
   } else if (!args.includes('--no-update')) {
-    await freshen(site);
+    freshen(site);
+    await installIfStale(site);
   }
 }
 for (const site of sites) {
