@@ -42,6 +42,17 @@ function checkNode(site) {
   }
 }
 
+/** The version in the package.json at the root of the app's repo, when it is a plain x.y.z. */
+function rootVersion(dir) {
+  try {
+    const top = git(['rev-parse', '--show-toplevel'], dir) || dir;
+    const v = JSON.parse(readFileSync(join(top, 'package.json'), 'utf8')).version;
+    return /^\d+\.\d+\.\d+$/.test(v || '') ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function prepareEnv(site) {
   const target = join(site.dir, site.envFile || '.env');
   if (site.local) {
@@ -89,6 +100,8 @@ async function build(site) {
     host: site.host,
     repo: site.repo,
     ref: site.local ? git(['rev-parse', '--abbrev-ref', 'HEAD'], site.dir) : site.ref,
+    // What Settings shows, as the sites' own scripts/desktop-package.mjs writes it.
+    version: rootVersion(site.dir),
     commit: git(['rev-parse', 'HEAD'], site.dir),
     // What src/site-updates.js compares with the builds published between installers.
     committedAt: git(['log', '-1', '--format=%cI'], site.dir),
