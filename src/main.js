@@ -521,11 +521,12 @@ function updatesSnapshot() {
       return {
         name: site.name,
         host: site.host,
+        version: info?.version ?? null,
         commit: info?.commit ?? null,
         committedAt: info?.committedAt ?? null,
         builtAt: info?.builtAt ?? null,
         from: site.root.startsWith(siteUpdatesDir()) ? 'update' : 'installer',
-        waiting: next ? { commit: next.commit, committedAt: next.committedAt } : null,
+        waiting: next ? { version: next.version ?? null, commit: next.commit, committedAt: next.committedAt } : null,
         last: lastCheck.results[site.name] ?? null,
       };
     }),
@@ -644,13 +645,16 @@ function aboutText() {
     else if (!info) lines.push(`${site.name}: no build info`);
     else {
       lines.push(
-        `${site.name} (${site.host})`,
+        `${site.name}${info.version ? ` ${info.version}` : ''} (${site.host})`,
         `  ${info.ref} @ ${info.commit.slice(0, 12)}${info.dirty ? ' (local changes)' : ''}`,
         `  built ${info.builtAt}${site.root.startsWith(siteUpdatesDir()) ? ' (update)' : ' (installer)'}`,
       );
     }
     const next = waiting.get(site.name);
-    if (next) lines.push(`  update ready: ${next.commit.slice(0, 12)}, used from the next start`);
+    if (next) {
+      const v = next.version ? `${next.version} (${next.commit.slice(0, 12)})` : next.commit.slice(0, 12);
+      lines.push(`  update ready: ${v}, used from the next start`);
+    }
   }
   return lines.join('\n');
 }

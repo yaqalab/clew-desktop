@@ -230,7 +230,9 @@ up their newer builds by itself, **straight from the live sites** ([src/site-upd
    - `/desktop/<name>-site-<commit12>.part1…N`: the whole output, with its `.build-info.json`,
      as one `.tar.gz` cut in parts of at most 20 MiB (Cloudflare Pages refuses files over
      25 MiB; today each site is one part, 17–20 MB);
-   - `/desktop/version.json`: commit, commit date, size, SHA-256, the parts, `minDesktop`;
+   - `/desktop/version.json`: commit, commit date, size, SHA-256, the parts, `minDesktop`, and
+     `version` (the repo's root package.json, or `DESKTOP_SITE_VERSION`): Settings shows it,
+     the short commit for a build without one; builds are still ordered by commit date;
    - `/desktop/version.json.sig`: the Ed25519 signature (base64) of version.json's bytes, when
      the Cloudflare project has `DESKTOP_SIGNING_KEY` (`DESKTOP_REQUIRE_SIGNING=1` fails the
      build without it).

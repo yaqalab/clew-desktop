@@ -612,24 +612,78 @@ function textEl(tag, text, cls) {
   return e;
 }
 
-/** The app's own line: its version, and a newer release being fetched or ready. */
-function appUpdateText(a) {
-  if (a.status === 'downloading') return `Downloading ${a.version}${a.percent != null ? ` · ${a.percent}%` : ''}`;
-  if (a.status === 'ready') return `Ready: ${a.version}, installed when Clew restarts`;
-  if (a.status === 'error') return `Last check failed: ${a.error}`;
-  return '';
+/** `v0.1.8` when the build names its version (builds since it is recorded), else its commit. */
+const buildLabel = (b) => (b?.version ? `v${b.version}` : short(b?.commit));
+
+// Small icons with a tip (an `.info` button, so they show it as the (i) do).
+const SVG = 'http://www.w3.org/2000/svg';
+const ICONS = {
+  updated: ['M13 8a5 5 0 1 1-1.46-3.54', 'M12 1.5v3H9'],
+  installer: ['M2.5 5 8 2.5 13.5 5v6L8 13.5 2.5 11z', 'M2.5 5 8 7.5 13.5 5M8 7.5v6'],
+  signed: ['M8 1.5 13 3.5v4c0 3-2.2 5.3-5 6.5-2.8-1.2-5-3.5-5-6.5v-4z', 'm5.5 8 1.8 1.8 3.2-3.3'],
+  unsigned: ['M8 1.5 13 3.5v4c0 3-2.2 5.3-5 6.5-2.8-1.2-5-3.5-5-6.5v-4z'],
+  warn: ['M8 2 14.5 13.5h-13z', 'M8 6.5v3.2M8 11.5v.5'],
+  ready: ['M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2z', 'M8 11V5M5.5 7.5 8 5l2.5 2.5'],
+};
+function badge(icon, tipText, kind, text) {
+  const b = el('button', { type: 'button', class: `info badge ${kind || ''}` });
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ICONS[icon]) {
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  b.append(svg);
+  if (text) b.append(textEl('span', text));
+  setTip(b, tipText);
+  return b;
 }
 
-/** Tell only (macOS): a newer release, to download from its page. */
-function appAvailableLink(a) {
-  if (a.status !== 'available' || !a.url) return null;
-  const line = textEl('div', `Version ${a.version} is out: `, 'muted');
-  const link = document.createElement('a');
-  link.href = a.url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.textContent = 'download it';
-  line.append(link);
+/** The app's own line: its version, then a newer release being fetched, ready or out. */
+function appLine(a) {
+  const line = el('div', { class: 'row version' }, textEl('span', `v${a.current}`));
+  if (a.status === 'downloading') {
+    line.append(textEl('span', `downloading v${a.version}${a.percent != null ? ` · ${a.percent}%` : ''}`, 'muted'));
+  } else if (a.status === 'ready') {
+    line.append(badge('ready', `v${a.version} is downloaded: installed when Clew restarts.`, 'ok', `v${a.version}`));
+  } else if (a.status === 'error') {
+    line.append(badge('warn', `The last check failed: ${a.error}`, 'warn'));
+  } else if (a.status === 'available' && a.url) {
+    // Tell only (macOS): a newer release, to download from its page.
+    const link = el('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' });
+    link.textContent = `v${a.version} is out`;
+    line.append(link);
+  }
+  return line;
+}
+
+/** A site's line: the build in use and its date, where it came from, the site's latest build. */
+function siteLine(s) {
+  const date = s.committedAt || s.builtAt;
+  const line = el('div', { class: 'row version' }, textEl('span', `${buildLabel(s)}${date ? ` · ${when(date)}` : ''}`));
+  const commit = `Commit ${short(s.commit)}`;
+  line.append(
+    s.from === 'update'
+      ? badge('updated', `Updated from ${s.host} since the installer.\n${commit}`, 'ok')
+      : badge('installer', `The installer’s build.\n${commit}`),
+  );
+  if (s.last?.status === 'needs-app') {
+    line.append(badge('warn', `A newer build needs Clew Desktop ${s.last.minDesktop}: install the new version.`, 'warn'));
+  } else if (s.last?.status === 'error') {
+    line.append(badge('warn', `The last check failed: ${s.last.error}`, 'warn'));
+  } else if (s.last?.signed) {
+    line.append(badge('signed', 'The latest build on the site is signed.', 'ok'));
+  } else if (s.last?.signed === false) {
+    line.append(badge('unsigned', 'The latest build on the site is not signed.'));
+  }
+  if (s.waiting) {
+    const w = s.waiting;
+    line.append(
+      badge('ready', `${buildLabel(w)} · ${when(w.committedAt)} is downloaded: used from the next start.\nCommit ${short(w.commit)}`, 'ok', buildLabel(w)),
+    );
+  }
   return line;
 }
 
@@ -642,40 +696,17 @@ function renderUpdates(u) {
   const appOn = Boolean(u.app?.enabled);
   setTip(
     $('updates-tip'),
-    u.app?.tellOnly
-      ? `Clew and yaqatw update themselves from their websites; Clew Desktop says when a new version is out, to download from its releases (on macOS it cannot install one itself). Checked when Clew starts and every ${u.intervalHours} hours.`
-      : `Clew Desktop updates itself from its releases, Clew and yaqatw from their websites: checked when Clew starts and every ${u.intervalHours} hours.`,
+    `${
+      u.app?.tellOnly
+        ? `Clew and yaqatw update themselves from their websites; Clew Desktop says when a new version is out, to download from its releases (on macOS it cannot install one itself). Checked when Clew starts and every ${u.intervalHours} hours.`
+        : `Clew Desktop updates itself from its releases, Clew and yaqatw from their websites: checked when Clew starts and every ${u.intervalHours} hours.`
+    }\nA green arrow and version: downloaded, used once Clew restarts. A shield: the latest build on the site is signed. Point at an icon for more.`,
   );
   const grid = $('update-sites');
   grid.replaceChildren();
-  if (u.app) {
-    grid.append(textEl('span', 'Clew Desktop', 'label'));
-    const cell = textEl('div', '', 'wide');
-    cell.append(textEl('div', `Version ${u.app.current}`));
-    const more = appUpdateText(u.app);
-    if (more) cell.append(textEl('div', more, 'muted'));
-    const available = appAvailableLink(u.app);
-    if (available) cell.append(available);
-    grid.append(cell);
-  }
+  if (u.app) grid.append(textEl('span', 'Clew Desktop', 'label'), appLine(u.app));
   for (const s of u.sites) {
-    grid.append(textEl('span', SITE_NAMES[s.name] ?? s.name, 'label'));
-    const cell = textEl('div', '', 'wide');
-    const date = s.committedAt || s.builtAt;
-    cell.append(
-      textEl('div', `${short(s.commit)}${date ? ` · ${when(date)}` : ''} · ${s.from === 'update' ? 'updated' : 'from the installer'}`),
-    );
-    if (s.waiting) {
-      cell.append(textEl('div', `Ready: ${short(s.waiting.commit)} · ${when(s.waiting.committedAt)}, used from the next start`, 'muted'));
-    }
-    if (s.last?.status === 'needs-app') {
-      cell.append(textEl('div', `A newer build needs Clew Desktop ${s.last.minDesktop}: install the new version`, 'muted'));
-    } else if (s.last?.status === 'error') {
-      cell.append(textEl('div', `Last check failed: ${s.last.error}`, 'muted'));
-    } else if (s.last?.signed) {
-      cell.append(textEl('div', 'Latest build on the site: signed', 'muted'));
-    }
-    grid.append(cell);
+    grid.append(textEl('span', SITE_NAMES[s.name] ?? s.name, 'label'), siteLine(s));
   }
   const appReady = u.app?.status === 'ready';
   const ready = appReady || u.sites.some((s) => s.waiting);
@@ -690,9 +721,8 @@ function renderUpdates(u) {
       ? u.enabled || appOn
         ? 'Not checked yet'
         : 'Off in this run (development or test)'
-      : `Checked ${when(checkedAt)}${
-          ready ? ' · update ready' : u.app?.status === 'available' ? ' · a new version is out' : failed ? '' : ' · up to date'
-        }`;
+      : // What is ready, out or failed shows on the lines above.
+        `Checked ${when(checkedAt)}${ready || failed || u.app?.status === 'available' ? '' : ' · up to date'}`;
 }
 
 $('check-updates').addEventListener('click', async () => {

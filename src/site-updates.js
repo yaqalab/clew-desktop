@@ -5,8 +5,11 @@
  * Cloudflare Pages builds Clew and yaqatw on each push to main; the build ends with
  * `scripts/desktop-package.mjs` (in each app's repo), which adds to the deployed site:
  *
- *   /desktop/version.json   { site, commit, ref, committedAt, builtAt, minDesktop, size, sha256,
- *                             parts: [{ file, size, sha256 }] }
+ *   /desktop/version.json   { site, commit, ref, version?, committedAt, builtAt, minDesktop, size,
+ *                             sha256, parts: [{ file, size, sha256 }] }
+ *
+ * `version` (the app repo's package.json) is only shown, never compared: builds are ordered by
+ * commit date, and older builds have none.
  *   /desktop/<name>-site-<commit12>.partN   the whole output as one .tar.gz, cut in parts of at
  *                             most 20 MiB (Cloudflare Pages serves files up to 25 MiB)
  *
