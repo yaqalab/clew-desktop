@@ -1400,6 +1400,26 @@ function zoomItemsForTabs() {
   ];
 }
 
+/**
+ * The Window menu with tabs: Ctrl+W (and Windows' Ctrl+F4) closes the tab in front, as in a
+ * browser, and the window only when it has one tab left; Ctrl+Shift+W closes the window.
+ */
+function windowMenuForTabs() {
+  const closeTab = (_item, win) => {
+    if (tabs && win && win === mainWindow && tabs.closeActive()) return;
+    win?.close();
+  };
+  return {
+    label: 'Window',
+    submenu: [
+      { role: 'minimize' },
+      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: closeTab },
+      { label: 'Close Tab', accelerator: 'Ctrl+F4', click: closeTab, visible: false, acceleratorWorksWhenHidden: true },
+      { role: 'close', label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W' },
+    ],
+  };
+}
+
 const REPO_URL = 'https://github.com/yaqalab/clew-desktop';
 
 function buildMenu() {
@@ -1461,7 +1481,7 @@ function buildMenu() {
         { role: 'togglefullscreen' },
       ],
     },
-    { role: 'windowMenu' },
+    TABS ? windowMenuForTabs() : { role: 'windowMenu' },
     {
       role: 'help',
       submenu: [

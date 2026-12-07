@@ -412,6 +412,13 @@ function createTabs({ win, webPreferences, mainUrl, onTabCreated }) {
       return 'opened';
     },
 
+    /** Closes the tab in front, as its × does; false when it is the only one (the window's to close). */
+    closeActive() {
+      if (tabs.length < 2 || !active || !alive(active)) return false;
+      void closeTab(active, api.settle);
+      return true;
+    },
+
     /** Closes every tab but the first; false when one stayed. */
     closeExtra: () => closeTabs({ keepFirst: true, settle: api.settle }),
   };

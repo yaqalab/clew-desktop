@@ -98,7 +98,9 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
   - The View and Edit menus act on the page in use (`commandTarget` in main.js): the stock
     roles would reach the strip.
   - Ctrl+Tab / Ctrl+Shift+Tab (Ctrl+PageDown / PageUp) switch tabs; the middle button or × on
-    the strip closes one. A tab dragged along the strip (pointer events, not HTML drag and drop:
+    the strip closes one, and so does Ctrl+W (or Ctrl+F4) for the tab in front, the Window
+    menu's Close Tab (`windowMenuForTabs`): with one tab left it closes the window, as
+    Ctrl+Shift+W does. A tab dragged along the strip (pointer events, not HTML drag and drop:
     nothing can be dropped outside the strip) moves when let go, the others sliding aside
     meanwhile; Ctrl+Shift+PageDown / PageUp moves the tab in front. The first tab is the one
     the app treats as Clew's page (shown, wiped), whichever it is after a move.
