@@ -307,10 +307,13 @@ installer.
 ## Dev mode
 
 `npm run dev` starts, for each app, its own dev server from its source folder, without editing
-the app's repo. A clone in `.sources/` is first brought to the tip of its ref, with `npm ci`
-again when its lockfile changed (`npm run dev -- --no-update` skips that, and offline it is
-used as it is); a local checkout is used as it is. It stops before touching anything when a
-dev port is taken, since a dev run still going uses those folders.
+the app's repo. A clone in `.sources/` is first brought to the tip of its ref, and `npm ci`
+runs again whenever its `package-lock.json` is not the one the last finished install used
+(`node_modules/.clew-desktop-lock`): after an update, or after an install that stopped halfway.
+`npm run dev -- --no-update` skips both; offline, the clone is used as it is. A local checkout is
+used as it is. It stops before touching anything when a dev port is taken, since a dev run
+still going uses those folders. Other flags go to Electron: `npm run dev --
+--user-data-dir=<folder>` runs with a profile of its own.
 
 - **Clew**: Vite, through [dev/vite-dev.mjs](../dev/vite-dev.mjs): the app's own `vite.config.ts`,
   with the port fixed (5173) and HMR pointed at `ws://localhost:5173`.
