@@ -64,3 +64,4 @@ handover*.md
 tools-dist/
 # Dictation packages made by npm run package:dictation, for the clew-tools release
 release-dictation/
+stats.py
