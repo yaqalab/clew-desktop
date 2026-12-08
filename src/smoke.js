@@ -628,9 +628,9 @@ async function run(win, ses, server, tools, folder, db, api, shell = {}) {
         // Settings › General lists the app and each bundled site under Updates.
         const updateCells = await sw.webContents.executeJavaScript("document.getElementById('update-sites').children.length");
         const updateText = await sw.webContents.executeJavaScript("document.getElementById('update-sites').textContent");
-        // The app itself first, then each bundled site: a label and a cell each.
+        // The app itself first, then each bundled site: a label and a line each ("v<version>, <date>").
         assert(updateCells === 6, `updates section: ${updateCells} cells`);
-        assert(updateText.startsWith('Clew DesktopVersion '), `updates section: ${updateText.slice(0, 60)}`);
+        assert(updateText.startsWith('Clew Desktopv'), `updates section: ${updateText.slice(0, 60)}`);
         // The programs connected to Clew: in a smoke run, the fake Word of the Word window check.
         const clients = await sw.webContents.executeJavaScript("document.getElementById('clients').textContent");
         assert(clients.length > 0, 'no list of connected programs');
