@@ -175,6 +175,9 @@ async function addTextLayer(pdfBytes, pages) {
     }
     ops.push(endText(), popGraphicsState());
     page.pushOperators(...ops);
+    // This runs in the app's main process: let it answer the windows between pages, so a
+    // long scan does not freeze them (pdf-lib's load and save yield on their own).
+    await new Promise((resolve) => setImmediate(resolve));
   }
   return doc.save();
 }
