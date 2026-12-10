@@ -27,6 +27,19 @@ const folder = Object.freeze({
 });
 
 /**
+ * Text recognition for a scanned PDF, for Clew only (its import): `recognizePage(png, langs)`
+ * gives a page image's lines, `addTextLayer(pdf, pages)` the PDF with an invisible text layer
+ * over them (`src/ocr.js`), `done()` lets the engine go. The models are downloaded on first use.
+ */
+const ocr = Object.freeze({
+  /** Tesseract's models Clew can ask for (French and English by default; none for Malagasy). */
+  languages: Object.freeze(['fra', 'eng', 'deu', 'spa', 'por', 'ita']),
+  recognizePage: (png, langs) => ipcRenderer.invoke('alefa:ocr-page', png, langs),
+  addTextLayer: (pdf, pages) => ipcRenderer.invoke('alefa:ocr-pdf', pdf, pages),
+  done: () => ipcRenderer.invoke('alefa:ocr-done'),
+});
+
+/**
  * The site's encrypted databases (SQLCipher), for any bundled site; there only when the
  * database works. A site has its own folder of databases; the page names a database and brings
  * its key (32 bytes) to open it.
@@ -129,7 +142,7 @@ if (info && info.origins.includes(location.origin)) {
       onBeforeQuit: (fn) => {
         if (typeof fn === 'function') beforeQuit.add(fn);
       },
-      ...(location.origin === info.folderOrigin ? { folder } : {}),
+      ...(location.origin === info.folderOrigin ? { folder, ocr } : {}),
       ...(info.tabs && location.origin === info.folderOrigin && process.isMainFrame ? { tabs } : {}),
       ...(info.db ? { db } : {}),
     }),

@@ -693,6 +693,38 @@ ipcMain.handle('alefa:build-info', (event) => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// Text recognition (src/ocr.js), for Clew's import of a scanned PDF: Clew draws each page and
+// sends it here, then asks for the PDF with its text layer. Clew's origin only.
+
+let ocrEngine = null;
+
+function fromClew(event) {
+  return event.senderFrame?.origin === sites.main.origin;
+}
+
+ipcMain.handle('alefa:ocr-page', (event, png, langs) => {
+  if (!fromClew(event)) throw new Error('not allowed');
+  if (!(png instanceof Uint8Array) || png.length === 0) throw new Error('no page image');
+  const ocr = require('./ocr');
+  ocrEngine ??= ocr.createOcr({ cacheDir: ocr.cacheDirIn(app.getPath('userData')) });
+  return ocrEngine.recognize(png, langs);
+});
+
+ipcMain.handle('alefa:ocr-pdf', (event, pdf, pages) => {
+  if (!fromClew(event)) throw new Error('not allowed');
+  if (!(pdf instanceof Uint8Array) || pdf.length === 0) throw new Error('no PDF');
+  return require('./ocr').addTextLayer(pdf, Array.isArray(pages) ? pages : []);
+});
+
+// The document is done (or stopped): Tesseract's worker goes until the next one.
+ipcMain.handle('alefa:ocr-done', async (event) => {
+  if (!fromClew(event)) throw new Error('not allowed');
+  const engine = ocrEngine;
+  ocrEngine = null;
+  await engine?.close();
+});
+
+// ---------------------------------------------------------------------------------------------
 // Local API
 
 /** `CLEW_LOCAL_API_PORT`, or the fixed port programs expect. */

@@ -122,12 +122,16 @@
     ],
     "npmRebuild": false,
     "asarUnpack": [
-      "node_modules/better-sqlite3-multiple-ciphers/prebuilds/*.node"
+      "node_modules/better-sqlite3-multiple-ciphers/prebuilds/*.node",
+      "node_modules/tesseract.js/**",
+      "node_modules/tesseract.js-core/**"
     ]
   },
   "dependencies": {
     "better-sqlite3-multiple-ciphers": "13.2.0",
     "electron-updater": "6.8.11",
-    "selfsigned": "5.5.0"
+    "pdf-lib": "1.17.1",
+    "selfsigned": "5.5.0",
+    "tesseract.js": "7.0.0"
   }
 }
