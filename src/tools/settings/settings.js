@@ -806,6 +806,49 @@ function renderWord(w) {
 window.tools.onWord(renderWord);
 window.tools.word().then(renderWord);
 
+// ---------------------------------------------------------------------------------------------
+// yaqatw's tools for other programs (main.js: the MCP switch, pairing a program here)
+
+function renderMcp(m) {
+  if (!m) return;
+  $('mcp-on').checked = m.on;
+  $('mcp-url').textContent = m.url;
+  // Off: only the switch; a setup shown earlier goes too.
+  $('mcp-details').hidden = !m.on;
+  if (!m.on) $('mcp-paired').hidden = true;
+}
+
+$('mcp-on').addEventListener('change', async () => {
+  renderMcp(await run(() => window.tools.setMcp($('mcp-on').checked)));
+});
+$('mcp-url-copy').addEventListener('click', () => window.tools.copy($('mcp-url').textContent));
+
+async function pairMcp() {
+  const name = $('mcp-name').value.trim();
+  if (!name) {
+    $('mcp-name').focus();
+    return;
+  }
+  $('mcp-pair').disabled = true;
+  const paired = await run(() => window.tools.pairMcp(name));
+  $('mcp-pair').disabled = false;
+  if (!paired) return;
+  $('mcp-name').value = '';
+  $('mcp-paired-note').textContent =
+    `“${paired.name}” is paired. Copy its setup now: it is shown once. ` +
+    'Claude Code takes the first line, run in a terminal; Claude Desktop and most other programs take the second in their MCP settings.';
+  $('mcp-http').textContent = paired.http;
+  $('mcp-stdio').textContent = paired.stdio;
+  $('mcp-paired').hidden = false;
+}
+$('mcp-pair').addEventListener('click', pairMcp);
+$('mcp-name').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') pairMcp();
+});
+$('mcp-http-copy').addEventListener('click', () => window.tools.copy($('mcp-http').textContent));
+$('mcp-stdio-copy').addEventListener('click', () => window.tools.copy($('mcp-stdio').textContent));
+window.tools.mcp().then(renderMcp);
+
 // Tabs
 function showTab(name) {
   for (const b of document.querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));

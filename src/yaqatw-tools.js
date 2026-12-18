@@ -1,0 +1,122 @@
+'use strict';
+/**
+ * yaqatw's tools, reached from the main process: the MCP route's `yaqatw` (src/mcp.js).
+ * Plain Node: the app passes the pages to look in.
+ *
+ * yaqatw runs in a frame of a page (Clew's, or a Word window's host page) and answers that page
+ * through its host RPC (yaqatw: src/host/HostRpcServer.ts): `{ type: "yaqatw-host-rpc", id,
+ * method, args }` posted to the frame by its parent, `{ type: "yaqatw-host-rpc-response", id,
+ * result | error }` posted back. A script run in the page sends the request as the page itself
+ * would, under an id of its own (a string: the page's own client only reads number ids), and
+ * waits for the answer. Nothing changes in Clew or the host page.
+ *
+ * Which yaqatw: the first page given (the app gives the focused one first) whose own frame is
+ * yaqatw's.
+ */
+
+const LIST_MS = 20000;
+// A tool can run analyses on the whole project.
+const CALL_MS = 10 * 60000;
+
+const UNREACHABLE = 'yaqatw is not open: open Clew (or a Word document with yaqatw) and a project, then try again.';
+const OUTDATED = 'The yaqatw in Clew has no tools for other programs yet: update it.';
+const CANCELLED = 'Cancelled.';
+
+/** The script run in the page: sends one request to its yaqatw frame, resolves with the answer. */
+function rpcScript({ origin, id, method, args, timeoutMs }) {
+  const call = JSON.stringify({ type: 'yaqatw-host-rpc', id, method, args });
+  return `(() => new Promise((resolve) => {
+  const origin = ${JSON.stringify(origin)};
+  const frame = Array.from(document.querySelectorAll('iframe')).find((f) => {
+    try { return new URL(f.src, location.href).origin === origin; } catch { return false; }
+  });
+  if (!frame || !frame.contentWindow) { resolve({ error: 'no-frame' }); return; }
+  const target = frame.contentWindow;
+  const id = ${JSON.stringify(id)};
+  let timer = 0;
+  const on = (e) => {
+    const m = e.data;
+    if (e.source !== target || !m || m.type !== 'yaqatw-host-rpc-response' || m.id !== id) return;
+    done(m.error !== undefined ? { error: String(m.error) } : { result: m.result });
+  };
+  const done = (v) => { clearTimeout(timer); window.removeEventListener('message', on); resolve(v); };
+  timer = setTimeout(() => done({ error: 'timeout' }), ${Number(timeoutMs) || LIST_MS});
+  window.addEventListener('message', on);
+  target.postMessage(${call}, origin);
+}))()`;
+}
+
+/**
+ * @param {object} opts
+ * @param {string} opts.origin  yaqatw's origin
+ * @param {() => Iterable<object>} opts.pages  webContents to look in, preferred first
+ * @param {() => string} [opts.newId]
+ */
+function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CALL_MS }) {
+  let n = 0;
+  const nextId = newId ?? (() => `mcp-${process.pid}-${++n}`);
+
+  /** The first page with a yaqatw frame of its own. */
+  function find() {
+    const seen = new Set();
+    for (const contents of pages()) {
+      if (!contents || seen.has(contents)) continue;
+      seen.add(contents);
+      if (contents.isDestroyed?.()) continue;
+      const top = contents.mainFrame;
+      if (top && (top.frames ?? []).some((f) => f.origin === origin)) return top;
+    }
+    return null;
+  }
+
+  async function rpc(method, args, timeoutMs) {
+    const top = find();
+    if (!top) throw new Error(UNREACHABLE);
+    let answer;
+    try {
+      answer = await top.executeJavaScript(rpcScript({ origin, id: nextId(), method, args, timeoutMs }));
+    } catch {
+      // The page went away (reloaded, closed) meanwhile.
+      throw new Error(UNREACHABLE);
+    }
+    if (!answer || typeof answer !== 'object') throw new Error(UNREACHABLE);
+    if (answer.error === 'no-frame') throw new Error(UNREACHABLE);
+    if (answer.error === 'timeout') throw new Error('yaqatw did not answer in time.');
+    if (answer.error !== undefined) {
+      if (/^Unknown method/.test(answer.error)) throw new Error(OUTDATED);
+      throw new Error(answer.error);
+    }
+    return answer.result;
+  }
+
+  const options = (client) => ({ caller: 'mcp', client });
+
+  /**
+   * One tool call. `signal` stops it: the program went away or cancelled. yaqatw is then asked
+   * to stop the call (`cancelTool`, under the call's own id) and the call fails as cancelled; a
+   * yaqatw without `cancelTool` lets the tool run to its end, its answer dropped.
+   */
+  async function callTool(name, args, client, { signal } = {}) {
+    if (signal?.aborted) throw new Error(CANCELLED);
+    const callId = nextId();
+    const stop = () => {
+      rpc('cancelTool', [callId], listMs).catch(() => {});
+    };
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      const result = await rpc('callTool', [name, args, { ...options(client), callId }], callMs);
+      if (signal?.aborted) throw new Error(CANCELLED);
+      return result;
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
+  }
+
+  return {
+    listTools: (client) => rpc('listTools', [options(client)], listMs),
+    callTool,
+    find,
+  };
+}
+
+module.exports = { createYaqatwTools, rpcScript, UNREACHABLE, OUTDATED, CANCELLED };

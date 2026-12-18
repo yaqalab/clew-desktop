@@ -44,6 +44,35 @@
         <h3>Programs connected to Clew <button type="button" class="info" data-tip="Programs on this computer allowed to use Clew. Disconnect one you no longer use; Yaqatw for Word goes with Remove.">i</button></h3>
         <div class="rows" id="clients"></div>
 
+        <h3>yaqatw’s tools for other programs (MCP) <button type="button" class="info" data-tip="A program you pair, such as Claude Code or Claude Desktop, can read the project open in yaqatw, run its analyses and propose codings, which wait for you to accept them. Documents not cleared for AI stay out of its reach.">i</button></h3>
+        <div class="rows" id="mcp">
+          <span class="label">MCP</span>
+          <label class="check wide"><input id="mcp-on" type="checkbox" /> <span>Let paired programs use yaqatw’s tools</span></label>
+
+          <div class="r" id="mcp-details">
+            <span class="label">Address</span>
+            <code id="mcp-url" class="path"></code>
+            <span class="actions"><button id="mcp-url-copy">Copy</button></span>
+
+            <label class="label" for="mcp-name">Pair a program</label>
+            <input id="mcp-name" type="text" maxlength="60" placeholder="Its name, such as Claude Code" autocomplete="off" />
+            <span class="actions"><button id="mcp-pair">Pair</button></span>
+          </div>
+
+          <div class="r" id="mcp-paired" hidden>
+            <span class="label">Setup <button type="button" class="info" data-tip="Shown once: copy it now. It holds the program’s key to Clew. Disconnect the program above to take the key back.">i</button></span>
+            <p class="muted wide" id="mcp-paired-note"></p>
+
+            <span class="label">Claude Code</span>
+            <code id="mcp-http" class="secret"></code>
+            <span class="actions"><button id="mcp-http-copy">Copy</button></span>
+
+            <span class="label">A program that starts a command</span>
+            <pre id="mcp-stdio" class="secret log"></pre>
+            <span class="actions"><button id="mcp-stdio-copy">Copy</button></span>
+          </div>
+        </div>
+
         <h3>Updates <button type="button" class="info" id="updates-tip">i</button></h3>
         <div class="rows">
           <div class="r" id="update-sites"></div>

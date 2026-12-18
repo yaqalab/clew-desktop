@@ -15,6 +15,8 @@ const DEFAULTS = Object.freeze({
   folderRoot: '',
   /** The folder last warned about being synced by a cloud drive: said once per place. */
   folderWarned: '',
+  /** MCP: programs the user paired may use yaqatw's tools (Settings › General). Off, they are refused. */
+  mcp: false,
 });
 
 function createAppSettings(file) {
