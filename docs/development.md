@@ -149,6 +149,30 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
   every other route needs `Authorization: Bearer <token>` (`GET /v1/me`). Only a SHA-256 of each
   token is kept, in `userData/local-api/clients.json`. If the port is taken, the app runs
   without it and says so in its log.
+- **MCP** ([src/mcp.js](../src/mcp.js), [src/yaqatw-tools.js](../src/yaqatw-tools.js)):
+  `POST /mcp` on the local API speaks the Model Context Protocol (Streamable HTTP, JSON answers,
+  no event stream) for the programs the user paired (not the Word template): `initialize`,
+  `ping`, `tools/list`, `tools/call`. The tools are yaqatw's, as yaqatw offers them to an outside
+  caller (its host RPC `listTools` / `callTool`, caller `mcp`, with the name the program paired
+  under): yaqatw decides which tools, keeps documents not cleared for AI out of reach, and puts
+  changes in a review layer. The app asks the yaqatw of the page in front, else of any page
+  (Clew's, or a Word window's), by running a script in that page that posts the request to its
+  yaqatw frame, as the page itself would; Clew is not changed. Names go out with `_` for `.`
+  (`documents_list`). With no yaqatw open, `tools/list` fails (or gives the last list seen) and
+  a call says what to open. A call stops when the program cancels it (`notifications/cancelled`)
+  or goes away before its answer (the connection closes): the app asks yaqatw to stop it
+  (`cancelTool`, under the call's own id; a yaqatw without it lets the tool finish, its answer
+  dropped).
+  MCP is **off by default**: until the user ticks *Let paired programs use yaqatw's tools* in
+  Settings › General (`mcp` in `desktop-settings.json`), every request gets error `-32001`
+  saying where to turn it on. In the same section the user pairs a program by its name; its
+  token is shown once, inside the setups to copy ([src/mcp-setup.js](../src/mcp-setup.js)). A
+  client that takes a URL and a header:
+  `claude mcp add --transport http clew http://127.0.0.1:47830/mcp --header "Authorization: Bearer <token>"`.
+  One that only starts a command runs [src/mcp-stdio.js](../src/mcp-stdio.js) (with Node, or
+  `Clew.exe` and `ELECTRON_RUN_AS_NODE=1`; packaged, it lies outside `app.asar`, in
+  `resources/app.asar.unpacked/src`). Given `CLEW_TOKEN`, it uses that token; without one it pairs
+  on its first message (the app asks the user) and keeps the token in `~/.clew-mcp/<name>.token`.
 
 ## Data on the user's computer
 

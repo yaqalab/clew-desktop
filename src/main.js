@@ -18,6 +18,9 @@ const localApi = require('./local-api');
 const { createWordPlugin } = require('./word-plugin');
 const { createWordBridge } = require('./word-bridge');
 const { createAppSettings } = require('./app-settings');
+const { createMcp } = require('./mcp');
+const { mcpSetups, stdioScript } = require('./mcp-setup');
+const { createYaqatwTools } = require('./yaqatw-tools');
 const tabsModule = require('./tabs');
 
 const PARTITION = 'persist:alefa';
@@ -789,6 +792,55 @@ async function approveLocalClient({ name, signal }) {
   }
 }
 
+// MCP: yaqatw's tools for the programs the user paired (src/mcp.js), from the yaqatw of the
+// page in front, else of any page (src/yaqatw-tools.js).
+const appPages = () =>
+  [webContents.getFocusedWebContents(), tabs?.active(), ...webContents.getAllWebContents()].filter(
+    (c) => c && appSession && c.session === appSession,
+  );
+const mcp = createMcp({
+  version: app.getVersion(),
+  yaqatw: createYaqatwTools({ origin: sites.list.find((s) => s.name === 'yaqatw')?.origin, pages: appPages }),
+  // Off until the user turns it on (Settings › General).
+  enabled: () => settingsNow().mcp,
+});
+
+/** What Settings › General shows of MCP: the switch and the address. */
+function mcpSnapshot() {
+  const port = api?.status().port || localApiPort();
+  return { on: settingsNow().mcp, url: `http://127.0.0.1:${port}/mcp` };
+}
+
+function setMcp(on) {
+  appSettings.set({ mcp: Boolean(on) });
+  return mcpSnapshot();
+}
+
+/**
+ * Settings › General › Pair a program: the user, at this computer, pairs a program by its name.
+ * Its token is given once, in the setups to copy, and never kept (only its hash is).
+ */
+function pairMcpProgram(name) {
+  const clean = localApi.cleanName(name);
+  if (!clean) throw new Error('Type the program’s name (at most 60 characters).');
+  if (!api) throw new Error('Clew’s connection for programs is not running: restart Clew.');
+  const { token } = api.clients.add(clean);
+  console.log(`[local-api] paired "${clean}" from Settings`);
+  wordChanged();
+  const port = api.status().port || localApiPort();
+  return {
+    name: clean,
+    ...mcpSetups({
+      name: clean,
+      token,
+      port,
+      defaultPort: localApi.DEFAULT_PORT,
+      command: process.execPath,
+      script: stdioScript(__dirname),
+    }),
+  };
+}
+
 async function startLocalApi() {
   const dir = SMOKE
     ? path.join(require('node:os').tmpdir(), `clew-smoke-local-api-${process.pid}`)
@@ -797,7 +849,7 @@ async function startLocalApi() {
     port: SMOKE ? 0 : localApiPort(),
     clients: localApi.createClients(path.join(dir, 'clients.json')),
     approve: approveLocalClient,
-    routes: wordBridge.routes,
+    routes: { ...wordBridge.routes, '/mcp': mcp.route },
   });
   try {
     const port = await api.listen();
@@ -1757,6 +1809,8 @@ function stopServices() {
 
 app.whenReady().then(async () => {
   appSettings = createAppSettings(path.join(app.getPath('userData'), 'desktop-settings.json'));
+  // A smoke run's profile is thrown away: MCP on, for its checks (Settings' check turns it off and on).
+  if (SMOKE) appSettings.set({ mcp: true });
   appSession = session.fromPartition(PARTITION);
   serveWordHost(appSession);
   if (SITE_UPDATES) activateSiteUpdates();
@@ -1792,6 +1846,11 @@ app.whenReady().then(async () => {
         install: () => (wordPlugin ? installWordPlugin() : wordSnapshot()),
         remove: () => (wordPlugin ? removeWordPlugin() : wordSnapshot()),
         forgetClient: forgetLocalClient,
+      },
+      mcp: {
+        snapshot: mcpSnapshot,
+        setOn: setMcp,
+        pair: pairMcpProgram,
       },
       appPrefs: {
         snapshot: () => appSnapshot(),

@@ -113,7 +113,7 @@ async function run(win, ses, server, tools, folder, db, api, shell = {}) {
   setTimeout(() => {
     console.error('smoke: timed out');
     app.exit(2);
-  }, 120000).unref();
+  }, Number(process.env.CLEW_SMOKE_TIMEOUT_MS) || 120000).unref();
   const pageErrors = [];
   win.webContents.on('console-message', (event, level, message) => {
     // Electron ≥ 35 passes one event object; older versions pass (event, level, message).
@@ -323,6 +323,36 @@ async function run(win, ses, server, tools, folder, db, api, shell = {}) {
       );
       assert(pair === 'blocked', `page pairing: ${pair}`);
       return `port ${st.port}; hello, 401 unpaired; Clew's page refused`;
+    });
+
+    await check('MCP: a paired program reaches the yaqatw in Clew (its frame, through the page)', async () => {
+      const { OUTDATED } = require('./yaqatw-tools');
+      const url = `http://127.0.0.1:${api.status().port}/mcp`;
+      const auth = { authorization: `Bearer ${api.clients.add('Smoke MCP').token}`, accept: 'application/json, text/event-stream' };
+      const init = await programPost(url, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, auth);
+      assert(init.status === 200 && init.body.result?.serverInfo?.name === 'clew-desktop', `initialize: ${JSON.stringify(init.body)}`);
+      // yaqatw answers once it has started (the frame loaded above).
+      let listed = null;
+      const until = Date.now() + 60000;
+      for (let i = 0; Date.now() < until; i++) {
+        listed = (await programPost(url, { jsonrpc: '2.0', id: 2 + i, method: 'tools/list' }, auth)).body;
+        if (listed.result || listed.error?.message === OUTDATED) break;
+        await wait(1000);
+      }
+      if (listed.error) {
+        // The bundled yaqatw predates its tools: the request reached its host RPC all the same.
+        assert(listed.error.message === OUTDATED, `tools/list: ${JSON.stringify(listed.error)}`);
+        return 'reached yaqatw; it has no tools yet (older build)';
+      }
+      const tools = listed.result.tools;
+      assert(tools.length > 0 && tools.every((t) => /^[A-Za-z0-9_-]{1,64}$/.test(t.name)), `tools: ${tools.map((t) => t.name)}`);
+      // A call yaqatw answers without a project (this page is no host to it): one missing what
+      // its arguments require, which yaqatw refuses before running.
+      const tool = tools.find((t) => t.inputSchema?.required?.length);
+      assert(tool, 'no tool with required arguments');
+      const called = (await programPost(url, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: tool.name, arguments: {} } }, auth)).body;
+      assert(called.result?.isError === true && called.result.content[0]?.text, `tools/call: ${JSON.stringify(called)}`);
+      return `${tools.length} tools; ${tool.name} without its arguments: "${called.result.content[0].text.slice(0, 60)}"`;
     });
 
     await windowsOnly('a Word window: host page, yaqatw in its frame, its calls reach Word (a fake one)', async () => {
@@ -634,6 +664,42 @@ async function run(win, ses, server, tools, folder, db, api, shell = {}) {
         // The programs connected to Clew: in a smoke run, the fake Word of the Word window check.
         const clients = await sw.webContents.executeJavaScript("document.getElementById('clients').textContent");
         assert(clients.length > 0, 'no list of connected programs');
+        // yaqatw's tools for other programs: off, a paired program is refused and only the switch
+        // shows; a program paired here gets a setup whose key reaches /mcp.
+        const mcpUrl = `http://127.0.0.1:${api.status().port}/mcp`;
+        const accept = 'application/json, text/event-stream';
+        const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } };
+        const switchedOff = await sw.webContents.executeJavaScript(`(async () => {
+          const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+          for (let i = 0; i < 40 && !document.getElementById('mcp-url').textContent; i++) await pause(100);
+          const r = { url: document.getElementById('mcp-url').textContent, wasOn: document.getElementById('mcp-on').checked };
+          document.getElementById('mcp-on').click();
+          for (let i = 0; i < 40 && !document.getElementById('mcp-details').hidden; i++) await pause(100);
+          r.detailsHidden = document.getElementById('mcp-details').hidden;
+          return r;
+        })()`);
+        assert(
+          switchedOff.url === mcpUrl && switchedOff.wasOn && switchedOff.detailsHidden,
+          `MCP switch: ${JSON.stringify(switchedOff)}`,
+        );
+        const refused = await programPost(mcpUrl, initialize, {
+          authorization: `Bearer ${api.clients.add('Smoke MCP off').token}`,
+          accept,
+        });
+        assert(refused.body?.error?.code === -32001, `MCP off: ${JSON.stringify(refused.body)}`);
+        const setup = await sw.webContents.executeJavaScript(`(async () => {
+          const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+          document.getElementById('mcp-on').click();
+          for (let i = 0; i < 40 && document.getElementById('mcp-details').hidden; i++) await pause(100);
+          document.getElementById('mcp-name').value = 'Smoke Settings';
+          document.getElementById('mcp-pair').click();
+          for (let i = 0; i < 40 && document.getElementById('mcp-paired').hidden; i++) await pause(100);
+          return { http: document.getElementById('mcp-http').textContent, stdio: document.getElementById('mcp-stdio').textContent };
+        })()`);
+        const key = /Bearer ([^"\s]+)"/.exec(setup.http)?.[1];
+        assert(key && JSON.parse(setup.stdio || '{}').mcpServers?.clew?.env?.CLEW_TOKEN === key, `MCP setup: ${setup.http.replace(key ?? '', '<key>')}`);
+        const reached = await programPost(mcpUrl, initialize, { authorization: `Bearer ${key}`, accept });
+        assert(reached.body?.result?.serverInfo?.name === 'clew-desktop', `MCP paired in Settings: ${JSON.stringify(reached.body)}`);
         // Developer tools: always on in a development run, so the switch is ticked and locked; in
         // the packaged app (a smoke run of a built package) off by default, and free to change.
         const want = app.isPackaged ? 'c.checked === false && c.disabled === false' : 'c.checked && c.disabled';

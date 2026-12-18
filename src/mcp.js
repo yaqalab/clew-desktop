@@ -1,0 +1,272 @@
+'use strict';
+/**
+ * MCP (the Model Context Protocol) over the local API: `POST /mcp` speaks its Streamable HTTP
+ * transport, JSON answers only (no event stream), for the programs the user paired. Plain Node:
+ * no Electron here; the app brings `yaqatw`, which reaches the yaqatw open in a window.
+ *
+ * What a program gets is yaqatw's tools as yaqatw offers them to an outside caller: yaqatw
+ * decides which tools it may use, keeps documents not cleared for AI out of reach, and puts
+ * what it changes in a review layer the user accepts or not. This side only carries the calls,
+ * with the name the program paired under.
+ *
+ * Methods: `initialize`, `ping`, `tools/list`, `tools/call`; notifications are taken (202), and
+ * only `notifications/cancelled` does anything: it stops the program's call it names. A call
+ * also stops when the program goes away before its answer (the connection closes). yaqatw is
+ * then asked to stop the tool (yaqatw-tools.js). Tool names go out with `_` for yaqatw's `.` (`documents.read` → `documents_read`),
+ * which every client accepts.
+ */
+const { ApiError } = require('./local-api');
+
+/** Newest first: an `initialize` asking for one of these gets it, any other the newest. */
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const MAX_BODY = 1024 * 1024;
+const MAX_BATCH = 20;
+
+const INSTRUCTIONS =
+  'Tools of yaqatw, the qualitative analysis app open in Clew: read the project open there ' +
+  '(documents, codes, passages, variables), run its analyses, and propose changes. A change ' +
+  'waits in a review layer until the user accepts it. Documents the user has not cleared for ' +
+  'AI are shown only by a handle; ask the user to de-identify them in Clew.';
+
+// JSON-RPC error codes
+const INVALID_REQUEST = -32600;
+const NO_METHOD = -32601;
+const BAD_PARAMS = -32602;
+const INTERNAL = -32603;
+// The yaqatw tools cannot be reached (no window with yaqatw, or one without tools).
+const UNAVAILABLE = -32000;
+// MCP is off in Settings: the program is paired, the user has not let programs use the tools.
+const SWITCHED_OFF = -32001;
+const OFF_MESSAGE =
+  'Clew does not let programs use yaqatw\'s tools now: turn on "Let paired programs use ' +
+  'yaqatw\'s tools" in Clew, Settings, General, then try again.';
+
+class RpcError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** yaqatw's names on the wire: `.` → `_`, at most 64 characters, made unique. */
+function wireNames(names) {
+  const toWire = new Map();
+  const fromWire = new Map();
+  for (const name of names) {
+    const base = name.replace(/\./g, '_');
+    let w = base.slice(0, 64);
+    for (let i = 2; fromWire.has(w); i++) w = `${base.slice(0, 60)}_${i}`;
+    toWire.set(name, w);
+    fromWire.set(w, name);
+  }
+  return {
+    wire: (name) => toWire.get(name) ?? name,
+    // A program may also send yaqatw's own dotted name.
+    back: (w) => fromWire.get(w) ?? (toWire.has(w) ? w : undefined),
+    /** yaqatw's text names tools its way ("use documents.read"): the program's way instead. */
+    rename(text) {
+      const dotted = [...toWire.keys()].filter((n) => n.includes('.') && text.includes(n));
+      if (!dotted.length) return text;
+      // Longest first, and whole names only (not inside a word or a longer name).
+      dotted.sort((a, b) => b.length - a.length);
+      const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?<![\\w.])(${dotted.map(esc).join('|')})(?![\\w]|\\.\\w)`, 'g');
+      return text.replace(re, (n) => toWire.get(n));
+    },
+  };
+}
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** What a tool's answer says, as MCP content. */
+function toolResult(r) {
+  if (!isObject(r)) return { content: [{ type: 'text', text: 'The tool gave no answer.' }], isError: true };
+  if (r.ok === false) return { content: [{ type: 'text', text: String(r.error || 'The tool failed.') }], isError: true };
+  let text = typeof r.text === 'string' && r.text ? r.text : String(r.summary || '');
+  if (Array.isArray(r.links) && r.links.length) {
+    const lines = r.links
+      .filter((l) => isObject(l))
+      .map((l) => {
+        const where = l.path ?? l.handle ?? l.fileId;
+        return `- ${l.label ?? l.kind ?? 'link'}${l.kind ? ` [${l.kind}${where ? ` ${where}` : ''}]` : ''}`;
+      });
+    if (lines.length) text += `\n\nLinks:\n${lines.join('\n')}`;
+  }
+  return { content: [{ type: 'text', text }], isError: false };
+}
+
+/**
+ * @param {object} opts
+ * @param {{ listTools: (client: string) => Promise<object[]>,
+ *           callTool: (name: string, args: object, client: string,
+ *                      o: { signal?: AbortSignal }) => Promise<object> }} opts.yaqatw
+ *        reaches yaqatw's host RPC (`listTools` / `callTool`, caller "mcp"); fails with a
+ *        readable message when it cannot; stops the call when the signal fires
+ * @param {string} [opts.version]  the app's version, for `serverInfo`
+ * @param {() => boolean} [opts.enabled]  the user's switch: off, every request is refused
+ */
+function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => true }) {
+  // The last list seen: names to map back, and an answer while yaqatw cannot be reached.
+  let listed = null;
+  let names = wireNames([]);
+
+  async function list(client) {
+    let tools;
+    try {
+      tools = await yaqatw.listTools(client);
+    } catch (err) {
+      if (listed) return listed;
+      throw new RpcError(UNAVAILABLE, err?.message || 'yaqatw cannot be reached.');
+    }
+    if (!Array.isArray(tools)) throw new RpcError(UNAVAILABLE, 'yaqatw gave no tools.');
+    const valid = tools.filter((t) => isObject(t) && typeof t.name === 'string' && t.name);
+    names = wireNames(valid.map((t) => t.name));
+    listed = valid.map((t) => {
+      const out = {
+        name: names.wire(t.name),
+        description: typeof t.description === 'string' ? names.rename(t.description) : '',
+        inputSchema: isObject(t.inputSchema) ? t.inputSchema : { type: 'object' },
+      };
+      if (typeof t.title === 'string' && t.title) out.title = t.title;
+      if (isObject(t.annotations)) out.annotations = { ...t.annotations, ...(out.title ? { title: out.title } : {}) };
+      return out;
+    });
+    return listed;
+  }
+
+  async function call(params, client, { signal } = {}) {
+    if (!isObject(params) || typeof params.name !== 'string' || !params.name) {
+      throw new RpcError(BAD_PARAMS, 'tools/call needs a tool name.');
+    }
+    if (params.arguments !== undefined && !isObject(params.arguments)) {
+      throw new RpcError(BAD_PARAMS, 'Tool arguments must be an object.');
+    }
+    let name = names.back(params.name);
+    if (!name) {
+      // Called before any list, or the tools changed since.
+      await list(client).catch(() => {});
+      name = names.back(params.name);
+    }
+    if (!name) throw new RpcError(BAD_PARAMS, `Unknown tool: ${params.name}`);
+    let r;
+    try {
+      r = await yaqatw.callTool(name, params.arguments ?? {}, client, { signal });
+    } catch (err) {
+      // Not reached: a tool error the program reads, not a protocol one.
+      return { content: [{ type: 'text', text: err?.message || 'yaqatw cannot be reached.' }], isError: true };
+    }
+    const out = toolResult(r);
+    for (const c of out.content) c.text = names.rename(c.text);
+    return out;
+  }
+
+  const METHODS = {
+    initialize: (params) => {
+      const asked = isObject(params) ? params.protocolVersion : undefined;
+      return {
+        protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'clew-desktop', title: 'Clew', version },
+        instructions: INSTRUCTIONS,
+      };
+    },
+    ping: () => ({}),
+    'tools/list': async (_params, client) => ({ tools: await list(client) }),
+    'tools/call': (params, client, ctx) => call(params, client, ctx),
+  };
+
+  // Requests being answered, by program and request id: what `notifications/cancelled` stops.
+  const running = new Map();
+  const runKey = (owner, id) => `${owner}\u0000${typeof id}:${id}`;
+
+  /** `notifications/cancelled`: stops the named request of this program, if it still runs. */
+  function cancelled(params, owner) {
+    if (!isObject(params)) return;
+    const id = params.requestId;
+    if (typeof id !== 'string' && typeof id !== 'number') return;
+    running.get(runKey(owner, id))?.abort();
+  }
+
+  /**
+   * One message: its answer, or null for a notification or a response.
+   * @param {{ owner?: string, signal?: AbortSignal }} [ctx]  who sent it (the paired program's
+   *        id; the name otherwise), and a signal that fires when the program went away
+   */
+  async function answer(m, client, ctx = {}) {
+    const owner = ctx.owner ?? client;
+    if (!isObject(m) || m.jsonrpc !== '2.0') {
+      return { jsonrpc: '2.0', id: null, error: { code: INVALID_REQUEST, message: 'Not a JSON-RPC 2.0 message.' } };
+    }
+    const hasId = Object.hasOwn(m, 'id');
+    if (typeof m.method !== 'string') {
+      // A response to a request of ours (none are sent): nothing to answer.
+      if (!hasId || Object.hasOwn(m, 'result') || Object.hasOwn(m, 'error')) return null;
+      return { jsonrpc: '2.0', id: m.id, error: { code: INVALID_REQUEST, message: 'No method.' } };
+    }
+    if (!hasId) {
+      // notifications/initialized, progress and the rest: taken, nothing to do.
+      if (m.method === 'notifications/cancelled') cancelled(m.params, owner);
+      return null;
+    }
+    const id = typeof m.id === 'string' || typeof m.id === 'number' ? m.id : null;
+    if (!enabled()) return { jsonrpc: '2.0', id, error: { code: SWITCHED_OFF, message: OFF_MESSAGE } };
+    const fn = Object.hasOwn(METHODS, m.method) ? METHODS[m.method] : null;
+    if (!fn) return { jsonrpc: '2.0', id, error: { code: NO_METHOD, message: `Unknown method: ${m.method}` } };
+    const stop = new AbortController();
+    const gone = () => stop.abort();
+    if (ctx.signal?.aborted) stop.abort();
+    else ctx.signal?.addEventListener('abort', gone, { once: true });
+    const key = id === null ? null : runKey(owner, id);
+    // The same id sent twice at once: the later one is the one a cancel names.
+    if (key) running.set(key, stop);
+    try {
+      return { jsonrpc: '2.0', id, result: await fn(m.params, client, { signal: stop.signal }) };
+    } catch (err) {
+      if (err instanceof RpcError) return { jsonrpc: '2.0', id, error: { code: err.code, message: err.message } };
+      log.warn(`[mcp] ${m.method}: ${err?.message}`);
+      return { jsonrpc: '2.0', id, error: { code: INTERNAL, message: 'Internal error.' } };
+    } finally {
+      ctx.signal?.removeEventListener('abort', gone);
+      if (key && running.get(key) === stop) running.delete(key);
+    }
+  }
+
+  /** The route, for `createLocalApi`'s `routes`: programs the user paired (no kind). */
+  const route = {
+    kind: null,
+    maxBody: MAX_BODY,
+    async handler({ body, client, res }) {
+      const who = String(client?.name || 'A program');
+      // The program went away before its answer: its calls stop.
+      const away = new AbortController();
+      const closed = () => {
+        if (!res.writableEnded) away.abort();
+      };
+      res.on('close', closed);
+      const ctx = { owner: String(client?.id || who), signal: away.signal };
+      let out;
+      try {
+        if (Array.isArray(body)) {
+          if (!body.length || body.length > MAX_BATCH) throw new ApiError(400, 'bad-batch');
+          out = (await Promise.all(body.map((m) => answer(m, who, ctx)))).filter(Boolean);
+          if (!out.length) out = null;
+        } else {
+          out = await answer(body, who, ctx);
+        }
+      } finally {
+        res.off('close', closed);
+      }
+      if (out === null) {
+        // Only notifications or responses: accepted, no body.
+        res.writeHead(202, { 'cache-control': 'no-store' });
+        res.end();
+        return undefined;
+      }
+      return out;
+    },
+  };
+
+  return { route, answer };
+}
+
+module.exports = { createMcp, wireNames, PROTOCOLS, OFF_MESSAGE };

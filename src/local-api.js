@@ -22,6 +22,7 @@
  * - `POST /v1/pair` `{ name }` → `{ id, token }` once the user allows it; 403 `refused`,
  *   408 `timeout` (two minutes), 409 `busy` while another pairing waits for an answer.
  * - `GET /v1/me` → `{ id, name, pairedAt }`
+ * - the app's own routes (`routes`): the Word template's, and `/mcp` (src/mcp.js)
  */
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -156,11 +157,12 @@ function readJson(req, maxBody = MAX_BODY) {
  *        asks the user; the signal fires when the client gave up or the wait timed out
  * @param {string[]} [opts.allowedOrigins]  web origins allowed to call (CORS); none by default
  * @param {number} [opts.pairTimeoutMs]
- * @param {Record<string, { kind: string, maxBody?: number,
+ * @param {Record<string, { kind: string | null, maxBody?: number,
  *          handler: (call: { body: any, client: object, req: object, res: object }) => any }>} [opts.routes]
  *        more routes, all `POST` with a JSON body, each only for clients of one kind (the app's
- *        own, e.g. the Word template): path → `{ kind, maxBody, handler }`. A handler returns
- *        the answer or throws an `ApiError`.
+ *        own, e.g. the Word template; `null`: the programs the user paired, for MCP): path →
+ *        `{ kind, maxBody, handler }`. A handler returns the answer or throws an `ApiError`;
+ *        one that answers by itself (`res`) returns nothing.
  */
 function createLocalApi({
   port = DEFAULT_PORT,
@@ -242,7 +244,7 @@ function createLocalApi({
     if (extra) {
       if (req.method !== 'POST') throw new ApiError(405, 'method-not-allowed');
       const client = authenticate(req);
-      if (client.kind !== extra.kind) throw new ApiError(403, 'wrong-client');
+      if ((client.kind ?? null) !== extra.kind) throw new ApiError(403, 'wrong-client');
       const body = await readJson(req, extra.maxBody ?? MAX_BODY);
       const answer = await extra.handler({ body, client, req, res });
       send(req, res, 200, answer);
@@ -321,4 +323,4 @@ function createLocalApi({
   };
 }
 
-module.exports = { createLocalApi, createClients, ApiError, DEFAULT_PORT, API };
+module.exports = { createLocalApi, createClients, ApiError, cleanName, DEFAULT_PORT, API };

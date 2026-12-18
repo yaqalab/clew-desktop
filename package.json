@@ -124,7 +124,8 @@
     "asarUnpack": [
       "node_modules/better-sqlite3-multiple-ciphers/prebuilds/*.node",
       "node_modules/tesseract.js/**",
-      "node_modules/tesseract.js-core/**"
+      "node_modules/tesseract.js-core/**",
+      "src/mcp-stdio.js"
     ]
   },
   "dependencies": {
