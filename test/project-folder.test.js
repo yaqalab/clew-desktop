@@ -13,8 +13,13 @@ const { createProjectFolder, tooWide, ownerFile, sha256, BACKUPS, KEPT, MAX_ATTA
 const zip = (text) => Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.from(text)]);
 const bytesOf = (text) => new Uint8Array(zip(text));
 
+// Removed at the end: one of them holds a file of 256 MB.
+const made = [];
+test.after(() => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })));
+
 function fresh(opts) {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'project-')), 'Interviews');
+  made.push(fs.mkdtempSync(path.join(os.tmpdir(), 'project-')));
+  const dir = path.join(made.at(-1), 'Interviews');
   fs.mkdirSync(path.join(dir, 'second round'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'Ana.docx'), zip('ana 1'));
   fs.writeFileSync(path.join(dir, 'second round', 'Ben été 田中.docx'), zip('ben 1'));
