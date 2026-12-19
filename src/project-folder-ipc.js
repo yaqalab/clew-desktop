@@ -75,6 +75,8 @@ function install({ origin, read, write, forbidden = () => [] }) {
   handle('read', (_event, id, rel) => folderOf(id).read(rel));
   handle('importable', (_event, id) => folderOf(id).importable());
   handle('read-importable', (_event, id, rel) => folderOf(id).readImportable(rel));
+  handle('attachable', (_event, id) => folderOf(id).attachable());
+  handle('read-attachable', (_event, id, rel) => folderOf(id).readAttachable(rel));
   handle('save', (_event, id, rel, bytes, was) => folderOf(id).save(rel, bytes, was));
   /** Opens the file in Word, or whatever opens Word files here. */
   handle('open', async (_event, id, rel) => {

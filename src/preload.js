@@ -51,6 +51,10 @@ const projectFolder = Object.freeze({
   importable: (id) => ipcRenderer.invoke('project-folder:importable', id),
   /** The bytes of one of them. */
   readImportable: (id, path) => ipcRenderer.invoke('project-folder:read-importable', id, path),
+  /** `[{ path, size, modified }]`: every file that can be attached to an artifact, an image or a recording. */
+  attachable: (id) => ipcRenderer.invoke('project-folder:attachable', id),
+  /** The bytes of one of them. */
+  readAttachable: (id, path) => ipcRenderer.invoke('project-folder:read-attachable', id, path),
   /**
    * Replaces a file that is still the one whose hash is `was`, and that no program has open; the
    * file as it was is kept in the folder's `Clew backups`. `{ hash, modified, backup }`.
