@@ -7,7 +7,8 @@
  * A folder is known only by having been chosen in the system's own dialog
  * (`project-folder-ipc.js`): the page gets an id for it and can name no other place. In it, Clew
  * reaches `.docx` files only, by a path relative to it (`folder.js` keeps every one inside), and
- * can make none: `save` replaces a file that is there.
+ * can make none: `save` replaces a file that is there. Files Clew can import (a PDF, a text…) are
+ * listed and read too, never written (`importable`, `readImportable`).
  *
  * `save` is the one thing here that changes a person's file. It happens only when
  * - the file is still the one Clew read (its hash), so an edit made meanwhile is never lost;
@@ -39,6 +40,12 @@ function refuse(code, message) {
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 const isWordFile = (name) => /\.docx$/i.test(name) && !name.startsWith('~$') && !name.startsWith('.');
+
+/** What Clew's import reads as one document; no archive and no spreadsheet. */
+const isImportFile = (name) =>
+  /\.(?:docx|odt|rtf|txt|md|markdown|html?|pdf|vtt|srt)$/i.test(name) &&
+  !name.startsWith('~$') &&
+  !name.startsWith('.');
 
 /**
  * The file Word keeps beside a document while it is open: the name with `~$` before it, in place
@@ -78,8 +85,8 @@ function createProjectFolder(rootDir, { now = () => new Date(), platform = proce
     return abs;
   }
 
-  /** Every Word file of the folder: `[{ path, size, modified, open }]`. */
-  async function list() {
+  /** Every file `wanted` keeps, in the folder and those inside it. */
+  async function find(wanted) {
     const out = [];
     const walk = async (abs, rel, depth) => {
       const entries = await fs.readdir(abs, { withFileTypes: true });
@@ -92,7 +99,7 @@ function createProjectFolder(rootDir, { now = () => new Date(), platform = proce
         if (entry.isDirectory()) {
           // A folder that cannot be read does not hide the others.
           if (depth < MAX_DEPTH && childRel !== BACKUPS) await walk(childAbs, childRel, depth + 1).catch(() => {});
-        } else if (entry.isFile() && isWordFile(entry.name)) {
+        } else if (entry.isFile() && wanted(entry.name)) {
           const st = await fs.stat(childAbs).catch(() => null);
           if (!st) continue;
           const open = names.has(ownerFile(entry.name));
@@ -107,6 +114,25 @@ function createProjectFolder(rootDir, { now = () => new Date(), platform = proce
       throw err;
     }
     return out;
+  }
+
+  /** Every Word file of the folder: `[{ path, size, modified, open }]`. */
+  const list = () => find(isWordFile);
+
+  /** Every file Clew can import: `[{ path, size, modified }]`. */
+  const importable = async () =>
+    (await find(isImportFile)).map(({ path: rel, size, modified }) => ({ path: rel, size, modified }));
+
+  /** One of them, to import: its bytes. */
+  async function readImportable(rel) {
+    const abs = folder.locate(rel);
+    if (!isImportFile(path.basename(abs)) || holds(path.join(root, BACKUPS), abs)) {
+      throw refuse('not-importable', 'this kind of file cannot be imported from here');
+    }
+    const st = await fs.stat(abs).catch(() => null);
+    if (!st) throw refuse('gone', 'the file is no longer there');
+    if (st.size > MAX_FILE) throw refuse('too-large', 'the file is too large');
+    return folder.read(rel);
   }
 
   async function read(rel) {
@@ -189,7 +215,7 @@ function createProjectFolder(rootDir, { now = () => new Date(), platform = proce
     return { hash: sha256(bytes), modified: (await fs.stat(abs)).mtime.toISOString(), backup };
   }
 
-  return { root, name: path.basename(root), list, read, save, locate: wordFile };
+  return { root, name: path.basename(root), list, importable, readImportable, read, save, locate: wordFile };
 }
 
 module.exports = { createProjectFolder, tooWide, ownerFile, sha256, BACKUPS, KEPT };
