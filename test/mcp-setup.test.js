@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { mcpSetups, stdioScript } = require('../src/mcp-setup');
 
 test('the setups to copy: the HTTP command and the stdio command, the token in both', () => {
@@ -33,9 +34,11 @@ test('the setups to copy: the HTTP command and the stdio command, the token in b
 });
 
 test('the stdio bridge out of app.asar when packaged, as it is in a development run', () => {
+  // This system's own separators: the app only ever sees its own system's paths.
+  const resources = path.join(path.sep, 'Clew', 'resources');
   assert.equal(
-    stdioScript('C:\\Clew\\resources\\app.asar\\src'),
-    'C:\\Clew\\resources\\app.asar.unpacked\\src\\mcp-stdio.js'.replace(/\\/g, require('node:path').sep),
+    stdioScript(path.join(resources, 'app.asar', 'src')),
+    path.join(resources, 'app.asar.unpacked', 'src', 'mcp-stdio.js'),
   );
-  assert.equal(stdioScript('/dev/clew/src'), require('node:path').join('/dev/clew/src', 'mcp-stdio.js'));
+  assert.equal(stdioScript('/dev/clew/src'), path.join('/dev/clew/src', 'mcp-stdio.js'));
 });
