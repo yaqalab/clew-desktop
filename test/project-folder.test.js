@@ -8,7 +8,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createProjectFolder, tooWide, ownerFile, sha256, BACKUPS, KEPT } = require('../src/project-folder');
+const { createProjectFolder, tooWide, ownerFile, sha256, BACKUPS, KEPT, MAX_ATTACHMENT } = require('../src/project-folder');
 
 const zip = (text) => Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.from(text)]);
 const bytesOf = (text) => new Uint8Array(zip(text));
@@ -162,4 +162,28 @@ test('the files Clew can import: listed and read, a PDF too; no other kind, noth
   }
   // A PDF is read, never written.
   await assert.rejects(folder.save('T10.pdf', bytesOf('evil'), 'x'), { code: 'not-word' });
+});
+
+test('the files that can be attached: an image, a recording, a table; no page, program or archive', async () => {
+  const { dir, folder } = fresh();
+  for (const n of ['matrix T10.png', 'New/field.JPG', 'talk.m4a', 'data.xlsx', 'page.html', 'draw.svg', 'all.zip', 'run.exe', '.hidden.png', `${BACKUPS}/old.docx`]) put(dir, n);
+  put(path.dirname(dir), 'Outside.png');
+  // Larger than what can be read: its length alone, so the test writes nothing that big.
+  fs.closeSync(fs.openSync(path.join(dir, 'huge.mp4'), 'w'));
+  fs.truncateSync(path.join(dir, 'huge.mp4'), MAX_ATTACHMENT + 1);
+  fs.writeFileSync(path.join(dir, 'long.wav'), Buffer.alloc(20_000_000));
+  const listed = await folder.attachable();
+  const all = listed.map((f) => f.path).sort();
+  assert.deepEqual(listed.filter((f) => f.tooLarge).map((f) => f.path), ['huge.mp4']);
+  assert.equal((await folder.readAttachable('long.wav')).length, 20_000_000);
+  assert.deepEqual(all, ['Ana.docx', 'New/field.JPG', 'data.xlsx', 'huge.mp4', 'long.wav', 'matrix T10.png', 'second round/Ben été 田中.docx', 'talk.m4a']);
+  assert.deepEqual(Buffer.from(await folder.readAttachable('matrix T10.png')), zip('x'));
+  for (const p of ['page.html', 'draw.svg', 'all.zip', 'run.exe', '.hidden.png', `${BACKUPS}/old.docx`]) {
+    await assert.rejects(folder.readAttachable(p), { code: 'not-attachable' }, p);
+  }
+  await assert.rejects(folder.readAttachable('huge.mp4'), { code: 'too-large' });
+  await assert.rejects(folder.readAttachable('nowhere.png'), { code: 'gone' });
+  for (const p of ['../Outside.png', 'New/../../Outside.png', '/x.png', '..\\Outside.png']) {
+    await assert.rejects(folder.readAttachable(p), undefined, p);
+  }
 });
