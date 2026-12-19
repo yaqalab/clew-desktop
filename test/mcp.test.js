@@ -24,7 +24,7 @@ const TOOLS = [
   {
     name: 'codes.propose',
     description: 'Proposes a code. Read documents.list first.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string' } } },
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Not in documents.list yet.' } } },
     risk: 'write',
   },
 ];
@@ -164,7 +164,7 @@ test('tools/list: yaqatw’s tools under wire names, asked for in the program’
   assert.equal(tools[0].title, 'List documents');
   assert.equal(tools[0].annotations.readOnlyHint, true);
   assert.equal(tools[0].risk, undefined);
-  assert.deepEqual(tools[1].inputSchema.properties.name, { type: 'string' });
+  assert.deepEqual(tools[1].inputSchema.properties.name, { type: 'string', description: 'Not in documents_list yet.' });
   assert.equal(tools[1].description, 'Proposes a code. Read documents_list first.');
   assert.deepEqual(seen.lists, ['Claude Code']);
 });
@@ -194,6 +194,10 @@ test('yaqatw out of reach: an error at first, then the last list; a call says so
   const first = await rpc('tools/list');
   assert.equal(first.error.code, -32000);
   assert.equal(first.error.message, UNREACHABLE);
+  // A call before any list says the same, not that the tool is unknown.
+  const early = (await rpc('tools/call', { name: 'documents_list' })).result;
+  assert.equal(early.isError, true);
+  assert.equal(early.content[0].text, UNREACHABLE);
   y.reachable = true;
   await rpc('tools/list');
   y.reachable = false;

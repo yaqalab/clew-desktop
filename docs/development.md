@@ -149,6 +149,14 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
   every other route needs `Authorization: Bearer <token>` (`GET /v1/me`). Only a SHA-256 of each
   token is kept, in `userData/local-api/clients.json`. If the port is taken, the app runs
   without it and says so in its log.
+- **`window.alefaDesktop.projectFolder`** (Clew's own origin only; [src/project-folder.js](../src/project-folder.js),
+  [src/project-folder-ipc.js](../src/project-folder-ipc.js)): the folder holding the Word files of a
+  yaqatw project. The page knows a folder by the id that choosing it in the system's dialog gave
+  (kept in `projectFolders` of `desktop-settings.json`), and reaches only the `.docx` files inside:
+  `choose`, `info`, `list`, `read`, `save`, `open`, `reveal`, and `saw` (a file the user dropped or
+  picked). `save` replaces a file that is there, never makes one, and only when it is still the
+  file Clew read (its SHA-256), no program has it open, and a copy of it is in `Clew backups`
+  beside it (the ten newest of each file are kept). Errors start with a code (`in-use: …`).
 - **MCP** ([src/mcp.js](../src/mcp.js), [src/yaqatw-tools.js](../src/yaqatw-tools.js)):
   `POST /mcp` on the local API speaks the Model Context Protocol (Streamable HTTP, JSON answers,
   no event stream) for the programs the user paired (not the Word template): `initialize`,
@@ -158,8 +166,8 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
   changes in a review layer. The app asks the yaqatw of the page in front, else of any page
   (Clew's, or a Word window's), by running a script in that page that posts the request to its
   yaqatw frame, as the page itself would; Clew is not changed. Names go out with `_` for `.`
-  (`documents_list`). With no yaqatw open, `tools/list` fails (or gives the last list seen) and
-  a call says what to open. A call stops when the program cancels it (`notifications/cancelled`)
+  (`documents_list`), in the descriptions and answers too. With no yaqatw open (Clew still locked,
+  say), `tools/list` fails (or gives the last list seen) and a call says what to open. A call stops when the program cancels it (`notifications/cancelled`)
   or goes away before its answer (the connection closes): the app asks yaqatw to stop it
   (`cancelTool`, under the call's own id; a yaqatw without it lets the tool finish, its answer
   dropped).
@@ -463,8 +471,11 @@ document) and
   frame, unchanged, as Clew and Euro-Office embed it. The frame's host page
   ([src/word-host/](../src/word-host/), on its own origin `clew-word://bridge/`, the only page
   with `window.clewWord`) answers yaqatw's host calls (its `WebAdapter`): document operations go
-  to Word, the rest (key/value storage, sync) stays in the page. What is not there yet
-  (opening another document) answers "not supported in Word yet".
+  to Word, the rest (key/value storage, sync) stays in the page.
+  - Another document of the project opens at a passage
+    ([OtherDocs.bas](../word-plugin/src/OtherDocs.bas)): a `.docx` on this computer, or on the
+    server the open document came from, in this Word or the window it already has. It is opened
+    and read, never changed. yaqatw's Settings lists the Word files in the open one's folder.
   - The app cannot call into Word, so Word asks for work ([src/word-bridge.js](../src/word-bridge.js),
     local API routes `/v1/word/open|next|event|close`, for the template's client only): while a
     session is open a tick runs once a second (`Application.OnTime`), and a burst of operations

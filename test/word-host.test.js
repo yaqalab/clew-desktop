@@ -270,10 +270,9 @@ test('restoreHighlight: already there; one free match restored; duplicates told 
   assert.deepEqual((await p.rpc('restoreHighlight', 'h5', 'described the waiting room')).result, { applied: false });
 });
 
-test('unknown methods and things not done yet answer "not supported", without asking Word', async () => {
+test('unknown methods answer "not supported", without asking Word', async () => {
   const p = page(() => null);
   assert.match((await p.rpc('somethingNew', 1)).error, /Not supported in Word yet: somethingNew/);
-  assert.match((await p.rpc('openDocument', 'C:\\Other.docx')).error, /not supported in Word yet/);
   assert.equal(p.calls.length, 0);
 });
 
@@ -1134,4 +1133,81 @@ test("the answer comes back untouched: nothing was replaced in a Word document",
   const p = page(() => null, { review: async () => true });
   const r = await p.rpc('aiGate_restore', 'g1', { text: 'Tanaka agrees' });
   assert.deepEqual(r.result, { text: 'Tanaka agrees' });
+});
+
+// Word holding two documents: the window's own, and the other one, opened by `openDocument`.
+function twoDocuments({ refuse, readOnly = false } = {}) {
+  const other = 'C:\\Study\\Ben.docx';
+  let opened = false;
+  return (op, args) => {
+    if (op === 'openDocument') {
+      if (refuse) throw new Error(`word-error: ${refuse}`);
+      assert.equal(args.path, other);
+      opened = true;
+      return { already: false, readOnly };
+    }
+    if (args.path) assert.ok(opened && args.path === other, 'asked of a document that is not open');
+    if (op === 'goToHighlight') return args.path ? args.hid === 'h-ben' : args.hid === 'h-here';
+    if (op === 'findText') {
+      if (!args.path) return [];
+      return args.text.startsWith('the bridge') ? [{ start: 40, end: 60, paragraphText: 'Then the bridge went under.' }] : [];
+    }
+    return true;
+  };
+}
+const BEN = 'C:\\Study\\Ben.docx';
+const passage = { fileId: 'ben', needle: 'the bridge went under', context: 'Then the bridge went under.', words: [] };
+
+test('a passage of another document: opened in Word and selected there, nothing touched here', async () => {
+  const p = page(twoDocuments());
+  assert.deepEqual((await p.rpc('showPassage', { ...passage, inOpenDocument: false, path: BEN })).result, {
+    found: true,
+    multiple: false,
+    opened: true,
+  });
+  assert.equal(p.calls[0].op, 'openDocument');
+  assert.deepEqual(p.calls.at(-1), { op: 'selectRange', args: { start: 40, end: 60, path: BEN } });
+  assert.ok(p.calls.slice(1).every((c) => c.args.path === BEN));
+});
+
+test('a passage here is found here; one whose file is not known is not looked for', async () => {
+  const p = page(twoDocuments());
+  assert.deepEqual((await p.rpc('showPassage', { ...passage, inOpenDocument: true, path: BEN })).result, { found: false });
+  assert.ok(p.calls.every((c) => !('path' in c.args)));
+  const before = p.calls.length;
+  assert.deepEqual((await p.rpc('showPassage', { ...passage, inOpenDocument: false })).result, { found: false, elsewhere: true });
+  assert.equal(p.calls.length, before);
+});
+
+test('a document Word does not open: said in the window, and not searched', async () => {
+  const p = page(twoDocuments({ refuse: 'The file is no longer at C:\\Study\\Ben.docx' }));
+  const r = await p.rpc('showPassage', { ...passage, inOpenDocument: false, path: BEN });
+  assert.deepEqual(r.result, { found: false, elsewhere: true });
+  assert.equal(p.status.textContent, 'The file is no longer at C:\\Study\\Ben.docx');
+  assert.deepEqual(p.calls.map((c) => c.op), ['openDocument']);
+  assert.match((await p.rpc('openDocument', BEN)).error, /not opened/);
+});
+
+test('the Word files beside the open document are listed as Word says them', async () => {
+  const list = { folder: 'Study', files: [{ name: 'Ben.docx', path: BEN, open: false, current: false }] };
+  const p = page((op) => (op === 'filesBeside' ? list : null));
+  assert.deepEqual((await p.rpc('filesBeside')).result, list);
+  assert.deepEqual(p.calls.map((c) => c.op), ['filesBeside']);
+});
+
+test('a template from before this: the window says what to do', async () => {
+  const p = page(twoDocuments({ refuse: 'openDocument is not supported in Word yet.' }));
+  await p.rpc('showPassage', { ...passage, inOpenDocument: false, path: BEN });
+  assert.match(p.status.textContent, /restart Word/);
+});
+
+test('a highlight of another document is shown in it; one gone from it is said', async () => {
+  const p = page(twoDocuments());
+  await p.rpc('goToHighlight', { id: 'h-here', fileId: 'ana', path: BEN });
+  assert.deepEqual(p.calls.map((c) => c.op), ['goToHighlight']);
+  await p.rpc('goToHighlight', { id: 'h-ben', fileId: 'ben', path: BEN });
+  assert.deepEqual(p.calls.at(-1), { op: 'goToHighlight', args: { hid: 'h-ben', path: BEN } });
+  assert.equal(p.status.textContent, '');
+  await p.rpc('goToHighlight', { id: 'h-gone', fileId: 'ben', path: BEN });
+  assert.match(p.status.textContent, /no longer in its document/);
 });

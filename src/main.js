@@ -1820,6 +1820,12 @@ app.whenReady().then(async () => {
   // Documents/Clew, for Clew's copy of each vault (`folder.js`), or where Settings moved it; a
   // throwaway one in a smoke run.
   folder = require('./folder-ipc').install({ origin: sites.main.origin, root: folderRoot() });
+  require('./project-folder-ipc').install({
+    origin: sites.main.origin,
+    read: () => settingsNow().projectFolders,
+    write: (projectFolders) => appSettings.set({ projectFolders }),
+    forbidden: () => [folder.root, app.getPath('userData')],
+  });
   // <profile>/db, one folder per site; a throwaway one in a smoke run.
   if (DB) {
     db = databases.install({
