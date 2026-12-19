@@ -73,11 +73,6 @@
     );
   }
 
-  function notSupported(what) {
-    return () => {
-      throw new Error(`${what} is not supported in Word yet.`);
-    };
-  }
   const none = () => undefined;
   const empty = () => [];
 
@@ -109,15 +104,44 @@
   }
 
   /** Selects a highlight in Word; one not in this document is said so here. */
-  async function goTo(hid) {
+  /** A problem said in the window's status line for a few seconds. */
+  function tell(text) {
+    showStatus(text, 'closed');
+    setTimeout(() => {
+      if (status.textContent === text) showStatus('');
+    }, 6000);
+  }
+
+  /** The highlight, here or in its own document (`path`, which yaqatw adds when it knows it). */
+  async function goTo(hid, path) {
     if (!hid) return;
-    const found = await op('goToHighlight', { hid: String(hid) });
-    if (!found) {
-      showStatus('That highlight is not in this document.', 'closed');
-      setTimeout(() => {
-        if (status.textContent.startsWith('That highlight')) showStatus('');
-      }, 4000);
+    if (await op('goToHighlight', { hid: String(hid) })) return;
+    if (!path) tell('That highlight is not in this document.');
+    else if ((await openOther(path)) && !(await op('goToHighlight', { hid: String(hid), path }))) {
+      tell('That highlight is no longer in its document.');
     }
+  }
+
+  /** Opens another .docx in Word, or shows it if it is open; false (and why, on screen) if not. */
+  async function openOther(path) {
+    try {
+      const r = await op('openDocument', { path: String(path) });
+      if (r && r.readOnly) tell('The document is open elsewhere, so Word opened it read-only.');
+      return true;
+    } catch (err) {
+      const message = cleanError(err).replace(/^[a-z-]+: /, '');
+      // Yaqatw for Word from before this operation.
+      tell(/not supported in Word yet/.test(message) ? 'Opening another document needs a newer Yaqatw for Word: restart Word, then try again.' : message);
+      return false;
+    }
+  }
+
+  /** A passage in this document, or in another one of the project, opened at it. */
+  async function showPassage(target) {
+    const t = target || {};
+    if (t.inOpenDocument) return findAndSelectBestMatch(t.needle, t.context);
+    if (!t.path || !(await openOther(t.path))) return { found: false, elsewhere: true };
+    return { ...(await findAndSelectBestMatch(t.needle, t.context, t.path)), opened: true };
   }
 
   // ─── Finding text: WordDocumentHost's logic, on Word's own search (findText) ───────────────
@@ -163,9 +187,9 @@
     return [...raw, ...fragments(normalized, [], keepShortPrimary).filter((c) => !raw.includes(c))];
   }
 
-  async function search(text, { max = 50, context = false } = {}) {
+  async function search(text, { max = 50, context = false, path } = {}) {
     try {
-      return await op('findText', { text, max, context });
+      return await op('findText', { text, max, context, ...(path ? { path } : {}) });
     } catch {
       // A string Word's search refuses: the next candidate.
       return [];
@@ -181,7 +205,7 @@
     return [];
   }
 
-  const selectHit = (hit) => op('selectRange', { start: hit.start, end: hit.end });
+  const selectHit = (hit, path) => op('selectRange', { start: hit.start, end: hit.end, ...(path ? { path } : {}) });
 
   async function documentContainsText(text) {
     const src = String(text ?? '');
@@ -201,11 +225,11 @@
   }
 
   /** The match whose paragraphs best fit `fullContext`, selected (WordDocumentHost's scoring). */
-  async function findAndSelectBestMatch(needle, fullContext) {
-    const hits = await firstHits(candidatesFor(String(needle ?? ''), true));
+  async function findAndSelectBestMatch(needle, fullContext, path) {
+    const hits = await firstHits(candidatesFor(String(needle ?? ''), true), { path });
     if (!hits.length) return { found: false };
     if (hits.length === 1) {
-      await selectHit(hits[0]);
+      await selectHit(hits[0], path);
       return { found: true, multiple: false };
     }
     const ctx = String(fullContext ?? '').toLowerCase().trim();
@@ -220,7 +244,7 @@
         best = i;
       }
     });
-    await selectHit(hits[best]);
+    await selectHit(hits[best], path);
     return { found: true, multiple: true };
   }
 
@@ -467,7 +491,11 @@
     getSelectionParagraphText: () => op('getSelectionParagraphText'),
     getCurrentFilePath: async () => (await op('getCurrentFilePath')) || info.title,
     getDocumentTitle: async () => (await op('getDocumentTitle')) || info.title,
-    openDocument: notSupported('Opening another document'),
+    openDocument: async (path) => {
+      if (!(await openOther(path))) throw new Error('The document was not opened.');
+    },
+    filesBeside: () => op('filesBeside'),
+    showPassage,
     documentContainsText,
     findAndSelectBestMatch,
     insertTextAtSelection: (text) => op('insertTextAtSelection', { text: String(text ?? '') }),
@@ -488,7 +516,7 @@
     removeHighlightControls: async (hids) => Number(await op('removeHighlights', { hids: (hids || []).map(String) })),
     applyHighlightUpdate: paint,
     setHighlightAppearanceForCodes: paint,
-    goToHighlight: (h) => goTo(h && h.id),
+    goToHighlight: (h) => goTo(h && h.id, h && h.path),
     goToHighlightById: (hid) => goTo(hid),
     goToContentControl: (id) => op('goToControl', { id: String(id) }).then(() => undefined),
     getAllHighlightsInDocument: () => op('getAllHighlights'),

@@ -76,6 +76,18 @@ function wireNames(names) {
   };
 }
 
+/** A schema with the tools its descriptions name under the program's names. */
+function renamedSchema(schema, rename) {
+  if (Array.isArray(schema)) return schema.map((s) => renamedSchema(s, rename));
+  if (!isObject(schema)) return schema;
+  const entries = Object.entries(schema).map(([k, v]) => [
+    k,
+    // A property may itself be called "description": its value is then a schema, not a text.
+    k === 'description' && typeof v === 'string' ? rename(v) : renamedSchema(v, rename),
+  ]);
+  return Object.fromEntries(entries);
+}
+
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** What a tool's answer says, as MCP content. */
@@ -90,7 +102,9 @@ function toolResult(r) {
         const where = l.path ?? l.handle ?? l.fileId;
         return `- ${l.label ?? l.kind ?? 'link'}${l.kind ? ` [${l.kind}${where ? ` ${where}` : ''}]` : ''}`;
       });
-    if (lines.length) text += `\n\nLinks:\n${lines.join('\n')}`;
+    // Two coded passages of one turn are one place here.
+    const once = [...new Set(lines)];
+    if (once.length) text += `\n\nLinks:\n${once.join('\n')}`;
   }
   return { content: [{ type: 'text', text }], isError: false };
 }
@@ -125,7 +139,7 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
       const out = {
         name: names.wire(t.name),
         description: typeof t.description === 'string' ? names.rename(t.description) : '',
-        inputSchema: isObject(t.inputSchema) ? t.inputSchema : { type: 'object' },
+        inputSchema: isObject(t.inputSchema) ? renamedSchema(t.inputSchema, names.rename) : { type: 'object' },
       };
       if (typeof t.title === 'string' && t.title) out.title = t.title;
       if (isObject(t.annotations)) out.annotations = { ...t.annotations, ...(out.title ? { title: out.title } : {}) };
@@ -141,10 +155,19 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
     if (params.arguments !== undefined && !isObject(params.arguments)) {
       throw new RpcError(BAD_PARAMS, 'Tool arguments must be an object.');
     }
+    const failed = (err) => ({
+      content: [{ type: 'text', text: err?.message || 'yaqatw cannot be reached.' }],
+      isError: true,
+    });
     let name = names.back(params.name);
     if (!name) {
-      // Called before any list, or the tools changed since.
-      await list(client).catch(() => {});
+      // Called before any list, or the tools changed since. No list to be had (Clew still
+      // locked): the program is told that, not that the tool does not exist.
+      try {
+        await list(client);
+      } catch (err) {
+        return failed(err);
+      }
       name = names.back(params.name);
     }
     if (!name) throw new RpcError(BAD_PARAMS, `Unknown tool: ${params.name}`);
@@ -153,7 +176,7 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
       r = await yaqatw.callTool(name, params.arguments ?? {}, client, { signal });
     } catch (err) {
       // Not reached: a tool error the program reads, not a protocol one.
-      return { content: [{ type: 'text', text: err?.message || 'yaqatw cannot be reached.' }], isError: true };
+      return failed(err);
     }
     const out = toolResult(r);
     for (const c of out.content) c.text = names.rename(c.text);

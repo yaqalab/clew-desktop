@@ -17,6 +17,8 @@ const DEFAULTS = Object.freeze({
   folderWarned: '',
   /** MCP: programs the user paired may use yaqatw's tools (Settings › General). Off, they are refused. */
   mcp: false,
+  /** The folders chosen for yaqatw projects (`project-folder-ipc.js`): id → path. */
+  projectFolders: Object.freeze({}),
 });
 
 function createAppSettings(file) {
@@ -33,7 +35,7 @@ function createAppSettings(file) {
     const saved = read();
     const out = { ...DEFAULTS };
     for (const key of Object.keys(DEFAULTS)) {
-      if (typeof saved[key] === typeof DEFAULTS[key]) out[key] = saved[key];
+      if (typeof saved[key] === typeof DEFAULTS[key] && saved[key] !== null) out[key] = saved[key];
     }
     return out;
   }

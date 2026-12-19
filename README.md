@@ -75,6 +75,13 @@ way. Use it if the app does not suit your computer, or alongside it.
   move it (or Ctrl+Shift+PageUp / PageDown). Ctrl+Tab switches tabs; the ×, the middle mouse
   button or Ctrl+W closes one. Each vault remembers its tabs on this computer: open it again and they come
   back in the same order, each loading the first time you click it.
+- **A project's Word folder**: in Clew, Transcripts can be given the folder where a project's Word
+  files are. It shows them, opens the original in Word and offers the new ones for import. If you
+  turn it on, Clew keeps each transcript and its Word file the same: when both changed, it asks you;
+  it never writes to a file that is open in Word, and it copies the file to `Clew backups` first.
+- **AI programs** (Settings › General, off until you turn it on): let a program you pair, such as
+  Claude Code, use yaqatw's tools over MCP. It reads only the documents you have cleared for AI, and
+  what it proposes waits for your review.
 - **Zoom**: Ctrl+= / Ctrl+− / Ctrl+0, or Ctrl + mouse wheel.
 - **Help › About** shows the app's version and the build of Clew and yaqatw inside it.
 
@@ -106,6 +113,7 @@ protects it:
 |---|---|---|
 | The app's data folder (`%APPDATA%\Clew` on Windows, `~/Library/Application Support/Clew` on macOS, `~/.config/Clew` on Linux) | Clew's vaults, yaqatw's own storage, downloaded updates, settings | Clew's vaults: yes, with the vault's passphrase. **yaqatw's storage: no** |
 | `Documents\Clew\<vault name>\` | A copy of each vault beside its cloud (on by default; Settings › Copy on this computer in Clew) | Contents: yes. **Folder and file names: no**: they carry the vault's name and the titles of transcripts, papers and files |
+| The Word folder you chose for a project, if any | Your own Word files, and copies of them in `Clew backups` from before Clew changed them | No |
 
 Worth knowing before you rely on it:
 

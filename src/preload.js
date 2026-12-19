@@ -3,7 +3,7 @@
  * `window.alefaDesktop`, exposed only to the bundled origins (also inside frames, so a yaqatw
  * frame in Clew gets it). Sandboxed: no Node here, just a narrow bridge.
  */
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const PREFIX = '--alefa-desktop=';
 const arg = process.argv.find((a) => a.startsWith(PREFIX));
@@ -24,6 +24,37 @@ const folder = Object.freeze({
   remove: (path) => ipcRenderer.invoke('folder:remove', path),
   /** Shows the file or folder in the system's file manager. */
   reveal: (path) => ipcRenderer.invoke('folder:reveal', path),
+});
+
+/**
+ * The folder a yaqatw project's Word files are in (Clew's `docs/62`), for Clew only. The person
+ * chooses it in the system's dialog; Clew knows it by the `id` that gives, and reaches its `.docx`
+ * files by paths relative to it and `/`-separated. An error starts with its code (`changed: …`):
+ * `no-folder`, `folder-gone`, `too-wide`, `gone`, `not-word`, `too-large`, `in-use`, `read-only`,
+ * `changed`, `no-backup`, `not-opened`.
+ */
+const projectFolder = Object.freeze({
+  /** Says where an imported file came from: the dialog opens there. Its path stays in the app. */
+  saw: (file) => {
+    const path = file instanceof File ? webUtils.getPathForFile(file) : '';
+    if (path) ipcRenderer.send('project-folder:saw', path);
+  },
+  /** `{ id, name, path, there }`, or null when the person leaves the dialog. */
+  choose: (words) => ipcRenderer.invoke('project-folder:choose', words),
+  /** The same for a folder chosen before; null when this computer knows none by that id. */
+  info: (id) => ipcRenderer.invoke('project-folder:info', id),
+  /** `[{ path, size, modified, open }]`: `open` when Word has it open. */
+  list: (id) => ipcRenderer.invoke('project-folder:list', id),
+  /** `{ bytes, hash, modified }` */
+  read: (id, path) => ipcRenderer.invoke('project-folder:read', id, path),
+  /**
+   * Replaces a file that is still the one whose hash is `was`, and that no program has open; the
+   * file as it was is kept in the folder's `Clew backups`. `{ hash, modified, backup }`.
+   */
+  save: (id, path, bytes, was) => ipcRenderer.invoke('project-folder:save', id, path, bytes, was),
+  /** Opens the file in Word. */
+  open: (id, path) => ipcRenderer.invoke('project-folder:open', id, path),
+  reveal: (id) => ipcRenderer.invoke('project-folder:reveal', id),
 });
 
 /**
@@ -142,7 +173,7 @@ if (info && info.origins.includes(location.origin)) {
       onBeforeQuit: (fn) => {
         if (typeof fn === 'function') beforeQuit.add(fn);
       },
-      ...(location.origin === info.folderOrigin ? { folder, ocr } : {}),
+      ...(location.origin === info.folderOrigin ? { folder, ocr, projectFolder } : {}),
       ...(info.tabs && location.origin === info.folderOrigin && process.isMainFrame ? { tabs } : {}),
       ...(info.db ? { db } : {}),
     }),

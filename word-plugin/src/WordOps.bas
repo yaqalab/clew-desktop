@@ -32,7 +32,7 @@ Public Function WordOp(ByVal d As Document, ByVal name As String, args As Varian
         Case "paintHighlight"
             WordOp = PaintHighlight(d, Arg(args, "hid"), OptArg(args, "title"), OptArg(args, "color"), BoolArg(args, "remove"))
         Case "removeHighlights": WordOp = RemoveHighlights(d, JsonGet(args, "hids"))
-        Case "goToHighlight": WordOp = GoToHighlight(d, Arg(args, "hid"))
+        Case "goToHighlight": WordOp = GoToHighlight(TargetDoc(d, OptArg(args, "path")), Arg(args, "hid"))
         Case "goToControl": WordOp = GoToControl(d, Arg(args, "id"))
         Case "getAllHighlights": WordOp = AllHighlights(d)
         Case "getHighlightParagraphMap": WordOp = HighlightParagraphMap(d)
@@ -52,8 +52,16 @@ Public Function WordOp(ByVal d As Document, ByVal name As String, args As Varian
         Case "unlinkAllCitations": WordOp = UnlinkAllCitations(d)
 
         ' Finding and selecting text (the host page builds the search candidates and scores them)
-        Case "findText": WordOp = FindText(d, Arg(args, "text"), NumArg(args, "max", 50), BoolArg(args, "context"))
-        Case "selectRange": WordOp = SelectRange(d, NumArg(args, "start", -1), NumArg(args, "end", -1))
+        Case "findText"
+            WordOp = FindText(TargetDoc(d, OptArg(args, "path")), Arg(args, "text"), NumArg(args, "max", 50), _
+                BoolArg(args, "context"))
+        Case "selectRange"
+            WordOp = SelectRange(TargetDoc(d, OptArg(args, "path")), NumArg(args, "start", -1), NumArg(args, "end", -1))
+
+        ' Another document of the project (OtherDocs.bas); the operations above that take a `path`
+        ' then work in it
+        Case "openDocument": WordOp = OpenOther(d, Arg(args, "path"))
+        Case "filesBeside": WordOp = FilesBeside(d)
 
         ' Tables and comments
         Case "readMetadataTable": WordOp = MetadataTable(d)

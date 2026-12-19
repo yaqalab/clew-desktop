@@ -18,7 +18,7 @@ const LIST_MS = 20000;
 // A tool can run analyses on the whole project.
 const CALL_MS = 10 * 60000;
 
-const UNREACHABLE = 'yaqatw is not open: open Clew (or a Word document with yaqatw) and a project, then try again.';
+const UNREACHABLE = 'yaqatw is not open: ask the user to open Clew, unlock it and open a transcript, or to open a Word document with yaqatw, then try again.';
 const OUTDATED = 'The yaqatw in Clew has no tools for other programs yet: update it.';
 const CANCELLED = 'Cancelled.';
 
