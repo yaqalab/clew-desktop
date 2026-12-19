@@ -8,7 +8,8 @@
  * (`project-folder-ipc.js`): the page gets an id for it and can name no other place. In it, Clew
  * reaches `.docx` files only, by a path relative to it (`folder.js` keeps every one inside), and
  * can make none: `save` replaces a file that is there. Files Clew can import (a PDF, a text…) are
- * listed and read too, never written (`importable`, `readImportable`).
+ * listed and read too, never written (`importable`, `readImportable`), and so are files that can be
+ * kept beside a project as evidence (a photo, a recording, a table: `attachable`, `readAttachable`).
  *
  * `save` is the one thing here that changes a person's file. It happens only when
  * - the file is still the one Clew read (its hash), so an edit made meanwhile is never lost;
@@ -27,6 +28,11 @@ const BACKUPS = 'Clew backups';
 /** Backups kept for each file. */
 const KEPT = 10;
 const MAX_FILE = 64 * 1024 * 1024;
+/**
+ * The most of one attachment. It reaches yaqatw as one text (base64), and the browser holds no text
+ * longer than about 536 million characters, or 400 MB of file; this stays well under it.
+ */
+const MAX_ATTACHMENT = 256 * 1024 * 1024;
 const MAX_FILES = 2000;
 const MAX_DEPTH = 5;
 
@@ -44,6 +50,14 @@ const isWordFile = (name) => /\.docx$/i.test(name) && !name.startsWith('~$') && 
 /** What Clew's import reads as one document; no archive and no spreadsheet. */
 const isImportFile = (name) =>
   /\.(?:docx|odt|rtf|txt|md|markdown|html?|pdf|vtt|srt)$/i.test(name) &&
+  !name.startsWith('~$') &&
+  !name.startsWith('.');
+
+/** What can be attached to an artifact: images, sound, video and office files; no program, page or archive. */
+const isAttachable = (name) =>
+  /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|pdf|docx?|odt|rtf|txt|md|csv|xlsx?|ods|pptx?|odp|mp3|m4a|wav|ogg|flac|mp4|mov|webm)$/i.test(
+    name,
+  ) &&
   !name.startsWith('~$') &&
   !name.startsWith('.');
 
@@ -119,21 +133,33 @@ function createProjectFolder(rootDir, { now = () => new Date(), platform = proce
   /** Every Word file of the folder: `[{ path, size, modified, open }]`. */
   const list = () => find(isWordFile);
 
-  /** Every file Clew can import: `[{ path, size, modified }]`. */
-  const importable = async () =>
-    (await find(isImportFile)).map(({ path: rel, size, modified }) => ({ path: rel, size, modified }));
+  const plain = async (wanted) =>
+    (await find(wanted)).map(({ path: rel, size, modified }) => ({ path: rel, size, modified }));
 
-  /** One of them, to import: its bytes. */
-  async function readImportable(rel) {
+  /** The bytes of a file `wanted` keeps, up to `max`; `not`: the refusal for another kind. */
+  async function readKind(rel, wanted, max, not) {
     const abs = folder.locate(rel);
-    if (!isImportFile(path.basename(abs)) || holds(path.join(root, BACKUPS), abs)) {
-      throw refuse('not-importable', 'this kind of file cannot be imported from here');
-    }
+    if (!wanted(path.basename(abs)) || holds(path.join(root, BACKUPS), abs)) throw not;
     const st = await fs.stat(abs).catch(() => null);
     if (!st) throw refuse('gone', 'the file is no longer there');
-    if (st.size > MAX_FILE) throw refuse('too-large', 'the file is too large');
+    if (st.size > max) throw refuse('too-large', 'the file is too large');
     return folder.read(rel);
   }
+
+  /** Every file Clew can import: `[{ path, size, modified }]`. */
+  const importable = () => plain(isImportFile);
+
+  /** One of them, to import: its bytes. */
+  const readImportable = (rel) =>
+    readKind(rel, isImportFile, MAX_FILE, refuse('not-importable', 'this kind of file cannot be imported from here'));
+
+  /** Every file that can be attached to an artifact; one over the limit is listed, with `tooLarge`. */
+  const attachable = async () =>
+    (await plain(isAttachable)).map((f) => (f.size > MAX_ATTACHMENT ? { ...f, tooLarge: true } : f));
+
+  /** One of them, to attach: its bytes. */
+  const readAttachable = (rel) =>
+    readKind(rel, isAttachable, MAX_ATTACHMENT, refuse('not-attachable', 'this kind of file cannot be attached from here'));
 
   async function read(rel) {
     const abs = wordFile(rel);
@@ -215,7 +241,18 @@ function createProjectFolder(rootDir, { now = () => new Date(), platform = proce
     return { hash: sha256(bytes), modified: (await fs.stat(abs)).mtime.toISOString(), backup };
   }
 
-  return { root, name: path.basename(root), list, importable, readImportable, read, save, locate: wordFile };
+  return {
+    root,
+    name: path.basename(root),
+    list,
+    importable,
+    readImportable,
+    attachable,
+    readAttachable,
+    read,
+    save,
+    locate: wordFile,
+  };
 }
 
-module.exports = { createProjectFolder, tooWide, ownerFile, sha256, BACKUPS, KEPT };
+module.exports = { createProjectFolder, tooWide, ownerFile, sha256, BACKUPS, KEPT, MAX_ATTACHMENT };

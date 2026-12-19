@@ -158,7 +158,9 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
   file Clew read (its SHA-256), no program has it open, and a copy of it is in `Clew backups`
   beside it (the ten newest of each file are kept). Errors start with a code (`in-use: …`).
   `importable` and `readImportable` list and read, never write, every file Clew can import there (a
-  PDF, a text, subtitles…): Clew uses them when the user lets AI programs import files.
+  PDF, a text, subtitles…): Clew uses them when the user lets AI programs import files. `attachable` and `readAttachable` do
+  the same for files to attach to an artifact of yaqatw (images, sound, video, office files); one over
+  256 MB is listed with `tooLarge` and not read (`MAX_ATTACHMENT` says why).
 - **MCP** ([src/mcp.js](../src/mcp.js), [src/yaqatw-tools.js](../src/yaqatw-tools.js)):
   `POST /mcp` on the local API speaks the Model Context Protocol (Streamable HTTP, JSON answers,
   no event stream) for the programs the user paired (not the Word template): `initialize`,
