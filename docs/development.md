@@ -152,11 +152,13 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
 - **`window.alefaDesktop.projectFolder`** (Clew's own origin only; [src/project-folder.js](../src/project-folder.js),
   [src/project-folder-ipc.js](../src/project-folder-ipc.js)): the folder holding the Word files of a
   yaqatw project. The page knows a folder by the id that choosing it in the system's dialog gave
-  (kept in `projectFolders` of `desktop-settings.json`), and reaches only the `.docx` files inside:
+  (kept in `projectFolders` of `desktop-settings.json`), and these reach only the `.docx` files inside:
   `choose`, `info`, `list`, `read`, `save`, `open`, `reveal`, and `saw` (a file the user dropped or
   picked). `save` replaces a file that is there, never makes one, and only when it is still the
   file Clew read (its SHA-256), no program has it open, and a copy of it is in `Clew backups`
   beside it (the ten newest of each file are kept). Errors start with a code (`in-use: …`).
+  `importable` and `readImportable` list and read, never write, every file Clew can import there (a
+  PDF, a text, subtitles…): Clew uses them when the user lets AI programs import files.
 - **MCP** ([src/mcp.js](../src/mcp.js), [src/yaqatw-tools.js](../src/yaqatw-tools.js)):
   `POST /mcp` on the local API speaks the Model Context Protocol (Streamable HTTP, JSON answers,
   no event stream) for the programs the user paired (not the Word template): `initialize`,

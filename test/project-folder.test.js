@@ -145,3 +145,21 @@ test('a folder that is a whole disk, the home folder or Clew’s own is refused'
   assert.match(tooWide(path.join(clew, 'Fieldwork'), opts), /Clew’s own/);
   assert.equal(tooWide(path.join(home, 'Documents', 'Interviews'), opts), null);
 });
+
+test('the files Clew can import: listed and read, a PDF too; no other kind, nothing outside', async () => {
+  const { dir, folder } = fresh();
+  for (const n of ['T10.pdf', 'New/T11.PDF', 'notes.txt', 'data.xlsx', 'all.zip', '.hidden.pdf', '~$x.pdf', `${BACKUPS}/old.docx`]) put(dir, n);
+  put(path.dirname(dir), 'Outside.pdf');
+  const all = (await folder.importable()).map((f) => f.path).sort();
+  assert.deepEqual(all, ['Ana.docx', 'New/T11.PDF', 'T10.pdf', 'notes.txt', 'second round/Ben été 田中.docx']);
+  assert.deepEqual(Buffer.from(await folder.readImportable('New/T11.PDF')), zip('x'));
+  for (const p of ['data.xlsx', 'all.zip', '.hidden.pdf', `${BACKUPS}/old.docx`]) {
+    await assert.rejects(folder.readImportable(p), { code: 'not-importable' }, p);
+  }
+  await assert.rejects(folder.readImportable('nowhere.pdf'), { code: 'gone' });
+  for (const p of ['../Outside.pdf', 'New/../../Outside.pdf', 'C:/Windows/x.pdf', '/x.pdf', '..\\Outside.pdf']) {
+    await assert.rejects(folder.readImportable(p), undefined, p);
+  }
+  // A PDF is read, never written.
+  await assert.rejects(folder.save('T10.pdf', bytesOf('evil'), 'x'), { code: 'not-word' });
+});

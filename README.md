@@ -81,7 +81,8 @@ way. Use it if the app does not suit your computer, or alongside it.
   it never writes to a file that is open in Word, and it copies the file to `Clew backups` first.
 - **AI programs** (Settings › General, off until you turn it on): let a program you pair, such as
   Claude Code, use yaqatw's tools over MCP. It reads only the documents you have cleared for AI, and
-  what it proposes waits for your review.
+  what it proposes waits for your review. It can import files from a project's Word folder only if
+  you allow it there, each time or once for all; what it imports stays closed to AI until you clear it.
 - **Zoom**: Ctrl+= / Ctrl+− / Ctrl+0, or Ctrl + mouse wheel.
 - **Help › About** shows the app's version and the build of Clew and yaqatw inside it.
 

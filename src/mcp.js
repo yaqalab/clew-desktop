@@ -25,7 +25,8 @@ const MAX_BATCH = 20;
 const INSTRUCTIONS =
   'Tools of yaqatw, the qualitative analysis app open in Clew: read the project open there ' +
   '(documents, codes, passages, variables), run its analyses, and propose changes. A change ' +
-  'waits in a review layer until the user accepts it. Documents the user has not cleared for ' +
+  'waits in a review layer until the user accepts it; only an import of files is done at once, ' +
+  'when the user chose so. Documents the user has not cleared for ' +
   'AI are shown only by a handle; ask the user to de-identify them in Clew.';
 
 // JSON-RPC error codes
