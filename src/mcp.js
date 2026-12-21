@@ -12,8 +12,14 @@
  * Methods: `initialize`, `ping`, `tools/list`, `tools/call`; notifications are taken (202), and
  * only `notifications/cancelled` does anything: it stops the program's call it names. A call
  * also stops when the program goes away before its answer (the connection closes). yaqatw is
- * then asked to stop the tool (yaqatw-tools.js). Tool names go out with `_` for yaqatw's `.` (`documents.read` → `documents_read`),
- * which every client accepts.
+ * then asked to stop the tool (yaqatw-tools.js).
+ *
+ * Names, texts and results: yaqatw shapes them as the program sees them when asked
+ * (`names: "wire"`, yaqatw 3.13.1 on): names on the wire (`documents_read`), the tools its texts
+ * name put the same way, a result as the text to show, older names taken back, and a name it does
+ * not know said so (`unknown`). This side then relays them as they are, so a change there needs no
+ * new Clew Desktop. A yaqatw from before answers without `names`: tool names then go out here with
+ * `_` for yaqatw's `.` (`documents.read` → `documents_read`), which every client accepts.
  */
 const { ApiError } = require('./local-api');
 
@@ -91,10 +97,18 @@ function renamedSchema(schema, rename) {
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** yaqatw shaped the names itself (`names: "wire"`): passed on as they are. */
+const RELAYED = { wire: (name) => name, back: (w) => w, rename: (text) => text };
+
+/** Whether yaqatw answered as the program sees it (yaqatw 3.13.1 on). */
+const relayed = (tools) => tools.length > 0 && tools.every((t) => t.names === 'wire');
+
 /** What a tool's answer says, as MCP content. */
 function toolResult(r) {
   if (!isObject(r)) return { content: [{ type: 'text', text: 'The tool gave no answer.' }], isError: true };
   if (r.ok === false) return { content: [{ type: 'text', text: String(r.error || 'The tool failed.') }], isError: true };
+  // yaqatw made the whole text, links included.
+  if (r.names === 'wire') return { content: [{ type: 'text', text: String(r.text ?? '') }], isError: false };
   let text = typeof r.text === 'string' && r.text ? r.text : String(r.summary || '');
   if (Array.isArray(r.links) && r.links.length) {
     const lines = r.links
@@ -135,7 +149,7 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
     }
     if (!Array.isArray(tools)) throw new RpcError(UNAVAILABLE, 'yaqatw gave no tools.');
     const valid = tools.filter((t) => isObject(t) && typeof t.name === 'string' && t.name);
-    names = wireNames(valid.map((t) => t.name));
+    names = relayed(valid) ? RELAYED : wireNames(valid.map((t) => t.name));
     listed = valid.map((t) => {
       const out = {
         name: names.wire(t.name),
@@ -178,6 +192,10 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
     } catch (err) {
       // Not reached: a tool error the program reads, not a protocol one.
       return failed(err);
+    }
+    // A name yaqatw does not know is the program's mistake, said as the protocol says.
+    if (isObject(r) && r.ok === false && r.unknown === true) {
+      throw new RpcError(BAD_PARAMS, String(r.error || `Unknown tool: ${params.name}`));
     }
     const out = toolResult(r);
     for (const c of out.content) c.text = names.rename(c.text);
