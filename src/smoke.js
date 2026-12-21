@@ -352,7 +352,17 @@ async function run(win, ses, server, tools, folder, db, api, shell = {}) {
       assert(tool, 'no tool with required arguments');
       const called = (await programPost(url, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: tool.name, arguments: {} } }, auth)).body;
       assert(called.result?.isError === true && called.result.content[0]?.text, `tools/call: ${JSON.stringify(called)}`);
-      return `${tools.length} tools; ${tool.name} without its arguments: "${called.result.content[0].text.slice(0, 60)}"`;
+      let relayed = '';
+      if (tools.some((t) => t.name === 'notes_change')) {
+        // yaqatw 3.13.1 on shapes the names itself: an older name still reaches its tool, an
+        // unknown one is the program's mistake.
+        const old = (await programPost(url, { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'notes_propose', arguments: {} } }, auth)).body;
+        assert(old.result?.isError === true && !old.error, `older name: ${JSON.stringify(old)}`);
+        const none = (await programPost(url, { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'no_such_tool', arguments: {} } }, auth)).body;
+        assert(none.error?.code === -32602, `unknown name: ${JSON.stringify(none)}`);
+        relayed = '; relayed as yaqatw shapes it';
+      }
+      return `${tools.length} tools; ${tool.name} without its arguments: "${called.result.content[0].text.slice(0, 60)}"${relayed}`;
     });
 
     await windowsOnly('a Word window: host page, yaqatw in its frame, its calls reach Word (a fake one)', async () => {

@@ -89,7 +89,8 @@ function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CA
     return answer.result;
   }
 
-  const options = (client) => ({ caller: 'mcp', client });
+  // names: 'wire': yaqatw gives tools, texts and results as the program sees them (mcp.js relays).
+  const options = (client) => ({ caller: 'mcp', client, names: 'wire' });
 
   /**
    * One tool call. `signal` stops it: the program went away or cancelled. yaqatw is then asked

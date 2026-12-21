@@ -29,8 +29,17 @@ const TOOLS = [
   },
 ];
 
-/** A yaqatw that answers like HostRpcServer's listTools / callTool. */
-function fakeYaqatw() {
+/** yaqatw's tools as it gives them on the wire (yaqatw 3.13.1 on, `names: 'wire'`). */
+const WIRE_TOOLS = [
+  { ...TOOLS[0], name: 'documents_list', names: 'wire' },
+  { ...TOOLS[1], name: 'codes_propose', description: 'Proposes a code. Read documents_list first.', names: 'wire' },
+];
+
+/**
+ * A yaqatw that answers like HostRpcServer's listTools / callTool; `wire`: as yaqatw 3.13.1 on,
+ * which shapes names and results itself and takes older names back.
+ */
+function fakeYaqatw({ wire = false } = {}) {
   const seen = { lists: [], calls: [], signals: [] };
   const y = {
     reachable: true,
@@ -39,7 +48,7 @@ function fakeYaqatw() {
     async listTools(client) {
       seen.lists.push(client);
       if (!y.reachable) throw new Error(UNREACHABLE);
-      return TOOLS;
+      return wire ? WIRE_TOOLS : TOOLS;
     },
     async callTool(name, args, client, { signal } = {}) {
       seen.calls.push({ name, args, client });
@@ -51,6 +60,12 @@ function fakeYaqatw() {
           signal?.addEventListener('abort', resolve);
         });
         throw new Error(CANCELLED);
+      }
+      if (wire && !['documents_list', 'codes_propose', 'codes_add'].includes(name)) {
+        return { ok: false, error: `Unknown tool: ${name}`, unknown: true, names: 'wire' };
+      }
+      if (wire) {
+        return { ok: true, text: `ran ${name}\n\nLinks:\n- Interview 1 [document p01]`, summary: 'done', names: 'wire' };
       }
       if (name === 'codes.propose' && !args.name) return { ok: false, error: 'Arguments of codes.propose not valid: name is required. See documents.list.' };
       return {
@@ -65,10 +80,10 @@ function fakeYaqatw() {
   return { y, seen };
 }
 
-async function fresh(t) {
+async function fresh(t, o = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clew-mcp-test-'));
   const clients = createClients(path.join(dir, 'clients.json'));
-  const { y, seen } = fakeYaqatw();
+  const { y, seen } = fakeYaqatw(o);
   const mcp = createMcp({ yaqatw: y, version: '9.9.9', log: quiet, enabled: () => y.on !== false });
   const api = createLocalApi({ port: 0, clients, approve: async () => false, routes: { '/mcp': mcp.route }, log: quiet });
   const port = await api.listen();
@@ -186,6 +201,24 @@ test('tools/call: the name mapped back, the answer as text, a failure as isError
   assert.equal((await rpc('tools/call', { name: 'nope' })).error.code, -32602);
   assert.equal((await rpc('tools/call', { name: 'documents_list', arguments: [1] })).error.code, -32602);
   assert.equal((await rpc('tools/call', {})).error.code, -32602);
+});
+
+test('relayed: yaqatw shapes names, texts and results, and this side passes them on', async (t) => {
+  const { rpc, seen } = await fresh(t, { wire: true });
+  const { tools } = (await rpc('tools/list')).result;
+  assert.deepEqual(
+    tools.map((x) => x.name),
+    ['documents_list', 'codes_propose'],
+  );
+  assert.equal(tools[1].description, 'Proposes a code. Read documents_list first.');
+  assert.equal(tools[0].names, undefined);
+  assert.equal(tools[0].risk, undefined);
+  // An older name it never listed reaches yaqatw as the program sent it.
+  const ok = (await rpc('tools/call', { name: 'codes_add', arguments: { name: 'Rain' } })).result;
+  assert.deepEqual(ok, { content: [{ type: 'text', text: 'ran codes_add\n\nLinks:\n- Interview 1 [document p01]' }], isError: false });
+  assert.deepEqual(seen.calls.at(-1), { name: 'codes_add', args: { name: 'Rain' }, client: 'Claude Code' });
+  const unknown = (await rpc('tools/call', { name: 'nope' })).error;
+  assert.deepEqual(unknown, { code: -32602, message: 'Unknown tool: nope' });
 });
 
 test('yaqatw out of reach: an error at first, then the last list; a call says so', async (t) => {
@@ -345,8 +378,8 @@ test('the bridge asks the first page with a yaqatw frame, as the program', async
   assert.match(asked[1].args[2].callId, /^mcp-\d+-\d+$/);
   delete asked[1].args[2].callId;
   assert.deepEqual(asked, [
-    { method: 'listTools', args: [{ caller: 'mcp', client: 'Claude Code' }] },
-    { method: 'callTool', args: ['documents.list', { a: 1 }, { caller: 'mcp', client: 'Claude Code' }] },
+    { method: 'listTools', args: [{ caller: 'mcp', client: 'Claude Code', names: 'wire' }] },
+    { method: 'callTool', args: ['documents.list', { a: 1 }, { caller: 'mcp', client: 'Claude Code', names: 'wire' }] },
   ]);
   assert.equal(withFrame.listeners.size, 0, 'the listener goes once answered');
 });
