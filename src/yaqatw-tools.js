@@ -15,6 +15,8 @@
  */
 
 const LIST_MS = 20000;
+// A program that connects must not wait long for a yaqatw that does not answer.
+const HELLO_MS = 3000;
 // A tool can run analyses on the whole project.
 const CALL_MS = 10 * 60000;
 
@@ -90,7 +92,8 @@ function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CA
   }
 
   // names: 'wire': yaqatw gives tools, texts and results as the program sees them (mcp.js relays).
-  const options = (client) => ({ caller: 'mcp', client, names: 'wire' });
+  // `pictures`: an answer may bring some (its `mcp`).
+  const options = (client) => ({ caller: 'mcp', client, names: 'wire', pictures: true });
 
   /**
    * One tool call. `signal` stops it: the program went away or cancelled. yaqatw is then asked
@@ -116,6 +119,7 @@ function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CA
   return {
     listTools: (client) => rpc('listTools', [options(client)], listMs),
     callTool,
+    instructions: () => rpc('toolInstructions', [], HELLO_MS),
     find,
   };
 }

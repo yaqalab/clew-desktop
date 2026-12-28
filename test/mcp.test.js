@@ -221,6 +221,36 @@ test('relayed: yaqatw shapes names, texts and results, and this side passes them
   assert.deepEqual(unknown, { code: -32602, message: 'Unknown tool: nope' });
 });
 
+test('relayed: a tool’s other fields and an answer with a picture go on as they are', async (t) => {
+  const { rpc, y } = await fresh(t, { wire: true });
+  y.listTools = async () => [{ ...WIRE_TOOLS[0], later: { added: 1 } }];
+  const [tool] = (await rpc('tools/list')).result.tools;
+  assert.deepEqual(tool.later, { added: 1 });
+  assert.ok(!('names' in tool) && !('risk' in tool));
+  const mcp = {
+    content: [
+      { type: 'text', text: 'See documents.list.' },
+      { type: 'image', data: 'QUJD', mimeType: 'image/png' },
+    ],
+    isError: false,
+    later: true,
+  };
+  y.callTool = async () => ({ ok: true, text: 'See documents.list.', names: 'wire', mcp });
+  assert.deepEqual((await rpc('tools/call', { name: 'documents_list' })).result, mcp);
+});
+
+test('initialize: yaqatw says what its tools are; its silence is no obstacle', async (t) => {
+  const { rpc, y } = await fresh(t);
+  const known = (await rpc('initialize', {})).result.instructions;
+  assert.match(known, /^Tools of yaqatw/);
+  y.instructions = async () => 'What yaqatw says.';
+  assert.equal((await rpc('initialize', {})).result.instructions, 'What yaqatw says.');
+  y.instructions = async () => {
+    throw new Error(OUTDATED);
+  };
+  assert.equal((await rpc('initialize', {})).result.instructions, known);
+});
+
 test('yaqatw out of reach: an error at first, then the last list; a call says so', async (t) => {
   const { rpc, y } = await fresh(t);
   y.reachable = false;
@@ -378,8 +408,8 @@ test('the bridge asks the first page with a yaqatw frame, as the program', async
   assert.match(asked[1].args[2].callId, /^mcp-\d+-\d+$/);
   delete asked[1].args[2].callId;
   assert.deepEqual(asked, [
-    { method: 'listTools', args: [{ caller: 'mcp', client: 'Claude Code', names: 'wire' }] },
-    { method: 'callTool', args: ['documents.list', { a: 1 }, { caller: 'mcp', client: 'Claude Code', names: 'wire' }] },
+    { method: 'listTools', args: [{ caller: 'mcp', client: 'Claude Code', names: 'wire', pictures: true }] },
+    { method: 'callTool', args: ['documents.list', { a: 1 }, { caller: 'mcp', client: 'Claude Code', names: 'wire', pictures: true }] },
   ]);
   assert.equal(withFrame.listeners.size, 0, 'the listener goes once answered');
 });
