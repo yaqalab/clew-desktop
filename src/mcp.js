@@ -17,8 +17,10 @@
  * Names, texts and results: yaqatw shapes them as the program sees them when asked
  * (`names: "wire"`, yaqatw 3.13.1 on): names on the wire (`documents_read`), the tools its texts
  * name put the same way, a result as the text to show, older names taken back, and a name it does
- * not know said so (`unknown`). This side then relays them as they are, so a change there needs no
- * new Clew Desktop. A yaqatw from before answers without `names`: tool names then go out here with
+ * not know said so (`unknown`). An answer that is more than text (a chart's picture) comes whole, as
+ * MCP has it (`mcp`), and what a program is told on `initialize` comes from yaqatw too. This side
+ * then relays them as they are, every field of a tool included, so a change there needs no new
+ * Clew Desktop. A yaqatw from before answers without `names`: tool names then go out here with
  * `_` for yaqatw's `.` (`documents.read` → `documents_read`), which every client accepts.
  */
 const { ApiError } = require('./local-api');
@@ -28,6 +30,7 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_BODY = 1024 * 1024;
 const MAX_BATCH = 20;
 
+/** Told on `initialize` when yaqatw does not give its own (not open, or an older one). */
 const INSTRUCTIONS =
   'Tools of yaqatw, the qualitative analysis app open in Clew: read the project open there ' +
   '(documents, codes, passages, variables), run its analyses, and propose changes. A change ' +
@@ -107,7 +110,8 @@ const relayed = (tools) => tools.length > 0 && tools.every((t) => t.names === 'w
 function toolResult(r) {
   if (!isObject(r)) return { content: [{ type: 'text', text: 'The tool gave no answer.' }], isError: true };
   if (r.ok === false) return { content: [{ type: 'text', text: String(r.error || 'The tool failed.') }], isError: true };
-  // yaqatw made the whole text, links included.
+  // yaqatw made the whole answer: with pictures, or the text alone, links included.
+  if (r.names === 'wire' && isObject(r.mcp) && Array.isArray(r.mcp.content)) return r.mcp;
   if (r.names === 'wire') return { content: [{ type: 'text', text: String(r.text ?? '') }], isError: false };
   let text = typeof r.text === 'string' && r.text ? r.text : String(r.summary || '');
   if (Array.isArray(r.links) && r.links.length) {
@@ -128,7 +132,8 @@ function toolResult(r) {
  * @param {object} opts
  * @param {{ listTools: (client: string) => Promise<object[]>,
  *           callTool: (name: string, args: object, client: string,
- *                      o: { signal?: AbortSignal }) => Promise<object> }} opts.yaqatw
+ *                      o: { signal?: AbortSignal }) => Promise<object>,
+ *           instructions?: () => Promise<string> }} opts.yaqatw
  *        reaches yaqatw's host RPC (`listTools` / `callTool`, caller "mcp"); fails with a
  *        readable message when it cannot; stops the call when the signal fires
  * @param {string} [opts.version]  the app's version, for `serverInfo`
@@ -151,7 +156,10 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
     const valid = tools.filter((t) => isObject(t) && typeof t.name === 'string' && t.name);
     names = relayed(valid) ? RELAYED : wireNames(valid.map((t) => t.name));
     listed = valid.map((t) => {
+      // The two fields between yaqatw and this side; the program gets the rest.
+      const { names: _names, risk: _risk, ...rest } = t;
       const out = {
+        ...(names === RELAYED ? rest : {}),
         name: names.wire(t.name),
         description: typeof t.description === 'string' ? names.rename(t.description) : '',
         inputSchema: isObject(t.inputSchema) ? renamedSchema(t.inputSchema, names.rename) : { type: 'object' },
@@ -198,18 +206,24 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
       throw new RpcError(BAD_PARAMS, String(r.error || `Unknown tool: ${params.name}`));
     }
     const out = toolResult(r);
-    for (const c of out.content) c.text = names.rename(c.text);
+    for (const c of out.content) if (typeof c?.text === 'string') c.text = names.rename(c.text);
     return out;
   }
 
+  /** What yaqatw says of its tools, or what is known here when it cannot say. */
+  async function instructions() {
+    const said = await Promise.resolve(yaqatw.instructions?.()).catch(() => '');
+    return typeof said === 'string' && said ? said : INSTRUCTIONS;
+  }
+
   const METHODS = {
-    initialize: (params) => {
+    initialize: async (params) => {
       const asked = isObject(params) ? params.protocolVersion : undefined;
       return {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'clew-desktop', title: 'Clew', version },
-        instructions: INSTRUCTIONS,
+        instructions: await instructions(),
       };
     },
     ping: () => ({}),
