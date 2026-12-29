@@ -17,6 +17,10 @@ const DEFAULTS = Object.freeze({
   folderWarned: '',
   /** MCP: programs the user paired may use yaqatw's tools (Settings › General). Off, they are refused. */
   mcp: false,
+  /** They may also restart Clew to update it (`clew-tools.js`). */
+  mcpRestart: false,
+  /** They may also see and change Clew's settings. */
+  mcpSettings: false,
   /** The folders chosen for yaqatw projects (`project-folder-ipc.js`): id → path. */
   projectFolders: Object.freeze({}),
 });

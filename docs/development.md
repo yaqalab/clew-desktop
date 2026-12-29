@@ -61,7 +61,7 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
   there, so the last words typed are not lost to Quit. Then the windows close, and only once
   they are all gone do the local API, the databases and the tools stop. A page that asks before
   it is left (`beforeunload`) gets a Leave / Stay question; Stay cancels the quit with everything
-  still running. Windows shutting down or signing out is held back for the same steps
+  still running, and the tabs already closed come back. Windows shutting down or signing out is held back for the same steps
   (`query-session-end`; `powerMonitor` `shutdown` on macOS and Linux).
 - **Writes to the folder are flushed** to disk before the temporary file is renamed over the
   real one ([src/folder.js](../src/folder.js)).
@@ -169,15 +169,36 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
   under): yaqatw decides which tools, keeps documents not cleared for AI out of reach, and puts
   changes in a review layer. The app asks the yaqatw of the page in front, else of any page
   (Clew's, or a Word window's), by running a script in that page that posts the request to its
-  yaqatw frame, as the page itself would; Clew is not changed. Names go out with `_` for `.`
+  yaqatw frame, as the page itself would; Clew is not changed. A yaqatw whose page still loads is waited for (45 s
+  at most) before its first call: a request sent then would be lost. Names go out with `_` for `.`
   (`documents_list`), in the descriptions and answers too. With no yaqatw open (Clew still locked,
-  say), `tools/list` fails (or gives the last list seen) and a call says what to open. A call stops when the program cancels it (`notifications/cancelled`)
+  say), `tools/list` gives the last list seen, also by an earlier start (`local-api/yaqatw-tools.json`
+  in the profile), or fails when there is none, and a call says what to open. A call stops when the program cancels it (`notifications/cancelled`)
   or goes away before its answer (the connection closes): the app asks yaqatw to stop it
   (`cancelTool`, under the call's own id; a yaqatw without it lets the tool finish, its answer
   dropped).
+  **Clew's own tools** ([src/clew-tools.js](../src/clew-tools.js)) are listed after yaqatw's and
+  answered here, so they work with no yaqatw open:
+  - `clew_updates`: the versions, what is downloaded, and what came of the last restart a program
+    asked for. It looks for updates first.
+  - `clew_restart`, only with *Update and restart Clew* ticked: the same steps as *Restart to
+    update*, installing what is downloaded. The user may be away, so it never waits at a question:
+    a page that asks before it is left keeps Clew open, and `clew_updates` says so. It is refused,
+    unless called with `anyway`, when Clew would come back out of reach of programs (the open
+    vault is not remembered on this computer) or something would be closed or missed (a Word
+    window, another call, a release still downloading). `restart.json` in the profile
+    ([src/reopen-note.js](../src/reopen-note.js)) holds, for the next start only, the id of the
+    open vault and which tab yaqatw was in; Clew opens that vault again only if this computer
+    remembers it. No key or passphrase is kept.
+  - `clew_settings` and `clew_settings_change`, only with *See and change Clew’s settings* ticked:
+    Clew's preferences, by name. Which ones, and what each takes, is Clew's to say (its
+    `docs/47` §7); the app asks its page through `window.alefaDesktop.programs`
+    ([src/ask-page.js](../src/ask-page.js)).
+
   MCP is **off by default**: until the user ticks *Let paired programs use yaqatw's tools* in
   Settings › General (`mcp` in `desktop-settings.json`), every request gets error `-32001`
-  saying where to turn it on. In the same section the user pairs a program by its name; its
+  saying where to turn it on. The two ticks above are in the same section, off by default too
+  (`mcpRestart`, `mcpSettings`). There also the user pairs a program by its name; its
   token is shown once, inside the setups to copy ([src/mcp-setup.js](../src/mcp-setup.js)). A
   client that takes a URL and a header:
   `claude mcp add --transport http clew http://127.0.0.1:47830/mcp --header "Authorization: Bearer <token>"`.

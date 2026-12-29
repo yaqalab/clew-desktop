@@ -22,6 +22,10 @@
  * then relays them as they are, every field of a tool included, so a change there needs no new
  * Clew Desktop. A yaqatw from before answers without `names`: tool names then go out here with
  * `_` for yaqatw's `.` (`documents.read` → `documents_read`), which every client accepts.
+ *
+ * Clew's own tools (`clew-tools.js`: its updates, a restart, its settings) are listed after
+ * yaqatw's and answered here. The last list yaqatw gave is kept for the next start (`remember`):
+ * a program that connects while Clew has just restarted, yaqatw not open yet, still gets it whole.
  */
 const { ApiError } = require('./local-api');
 
@@ -138,11 +142,18 @@ function toolResult(r) {
  *        readable message when it cannot; stops the call when the signal fires
  * @param {string} [opts.version]  the app's version, for `serverInfo`
  * @param {() => boolean} [opts.enabled]  the user's switch: off, every request is refused
+ * @param {{ tools: object[], instructions: string, has: (name: string) => boolean,
+ *           call: (name: string, args: object, client: string) => Promise<object> }} [opts.own]
+ *        Clew's own tools
+ * @param {{ read: () => object[] | null, write: (tools: object[]) => void }} [opts.remember]
+ *        keeps yaqatw's last list from one start to the next
  */
-function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => true }) {
+function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => true, own = null, remember = null }) {
   // The last list seen: names to map back, and an answer while yaqatw cannot be reached.
   let listed = null;
   let names = wireNames([]);
+  let calls = 0;
+  let written = '';
 
   async function list(client) {
     let tools;
@@ -150,9 +161,25 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
       tools = await yaqatw.listTools(client);
     } catch (err) {
       if (listed) return listed;
+      const before = remember?.read();
+      if (Array.isArray(before) && before.length) return take(before);
       throw new RpcError(UNAVAILABLE, err?.message || 'yaqatw cannot be reached.');
     }
     if (!Array.isArray(tools)) throw new RpcError(UNAVAILABLE, 'yaqatw gave no tools.');
+    const now = JSON.stringify(tools);
+    if (remember && tools.length && now !== written) {
+      try {
+        remember.write(tools);
+        written = now;
+      } catch (err) {
+        log.warn(`[mcp] the list of tools was not kept: ${err?.message}`);
+      }
+    }
+    return take(tools);
+  }
+
+  /** yaqatw's tools as the program sees them, and their names to map back. */
+  function take(tools) {
     const valid = tools.filter((t) => isObject(t) && typeof t.name === 'string' && t.name);
     names = relayed(valid) ? RELAYED : wireNames(valid.map((t) => t.name));
     listed = valid.map((t) => {
@@ -178,6 +205,7 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
     if (params.arguments !== undefined && !isObject(params.arguments)) {
       throw new RpcError(BAD_PARAMS, 'Tool arguments must be an object.');
     }
+    if (own?.has(params.name)) return own.call(params.name, params.arguments ?? {}, client);
     const failed = (err) => ({
       content: [{ type: 'text', text: err?.message || 'yaqatw cannot be reached.' }],
       isError: true,
@@ -213,7 +241,7 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
   /** What yaqatw says of its tools, or what is known here when it cannot say. */
   async function instructions() {
     const said = await Promise.resolve(yaqatw.instructions?.()).catch(() => '');
-    return typeof said === 'string' && said ? said : INSTRUCTIONS;
+    return [typeof said === 'string' && said ? said : INSTRUCTIONS, own?.instructions].filter(Boolean).join(' ');
   }
 
   const METHODS = {
@@ -227,8 +255,15 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
       };
     },
     ping: () => ({}),
-    'tools/list': async (_params, client) => ({ tools: await list(client) }),
-    'tools/call': (params, client, ctx) => call(params, client, ctx),
+    'tools/list': async (_params, client) => ({ tools: [...(await list(client)), ...(own?.tools ?? [])] }),
+    'tools/call': async (params, client, ctx) => {
+      calls++;
+      try {
+        return await call(params, client, ctx);
+      } finally {
+        calls--;
+      }
+    },
   };
 
   // Requests being answered, by program and request id: what `notifications/cancelled` stops.
@@ -322,7 +357,7 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
     },
   };
 
-  return { route, answer };
+  return { route, answer, /** Calls being answered now. */ calls: () => calls };
 }
 
 module.exports = { createMcp, wireNames, PROTOCOLS, OFF_MESSAGE };
