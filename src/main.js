@@ -19,6 +19,9 @@ const { createWordPlugin } = require('./word-plugin');
 const { createWordBridge } = require('./word-bridge');
 const { createAppSettings } = require('./app-settings');
 const { createMcp } = require('./mcp');
+const { createClewTools } = require('./clew-tools');
+const { createAsk } = require('./ask-page');
+const { createReopenNote } = require('./reopen-note');
 const { mcpSetups, stdioScript } = require('./mcp-setup');
 const { createYaqatwTools } = require('./yaqatw-tools');
 const tabsModule = require('./tabs');
@@ -610,28 +613,81 @@ function checkFromMenu() {
   checkAllUpdates();
 }
 
-function restartApp() {
-  if (appUpdater.ready()) {
-    installAppUpdate();
-    return;
-  }
-  app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') });
-  quitApp();
-}
-
 /**
- * A downloaded release of the app: the pages write out what they hold and the tools stop, as on
- * any quit, and only then does the installer run (it closes whatever is still open). The new
- * version starts by itself and picks up the site updates already downloaded.
+ * The pages write out what they hold and the tools stop, as on any quit, and only then does the
+ * app start again: a downloaded release's installer does it (it closes whatever is still open, and
+ * the new version picks up the site updates already downloaded), else Electron. Not before: a page
+ * the user keeps (Stay) cancels the restart, and a later quit must not start the app again.
  */
-function installAppUpdate() {
+function restartApp() {
   if (leaving) return;
   leaving = true;
   quitting = true;
   leaveApp(() => {
-    if (!appUpdater.install()) app.quit();
+    if (appUpdater.install()) return;
+    app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') });
+    app.quit();
   });
 }
+
+// A restart a paired program asked for (`clew-tools.js`): the user may be away from the computer,
+// so nothing waits for an answer there.
+
+/** Long enough for the program to get its answer before the local API stops. */
+const PROGRAM_RESTART_MS = 1500;
+/** The one under way: `{ at, by }`. */
+let programRestart = null;
+/** What came of the last one: `{ at, by, done, why? }`. */
+let lastProgramRestart = null;
+/** The vault that was open before it, told to Clew's page once (`programs:reopen`). */
+let vaultToReopen = null;
+/** The tab yaqatw was in, loaded again even behind another (`tabs.restore`). */
+let yaqatwTab = null;
+let reopenNote = null;
+
+async function restartForProgram(by, vaultId) {
+  programRestart = { at: Date.now(), by };
+  try {
+    // yaqatw may be parked behind another screen of its tab: that tab goes back to it first. A
+    // page that does not know the question has it on screen, or is from before.
+    const top = yaqatwTools.find();
+    const page = top ? webContents.fromFrame(top) ?? null : null;
+    if (page) await askPage(page, 'showYaqatw').catch(() => {});
+    // Before anything closes: a disk that refuses it is said to the program, and nothing restarts.
+    reopenNote.write({ vaultId, tab: page ? tabs?.placeOf(page) ?? null : null, by });
+  } catch (err) {
+    programRestart = null;
+    throw err;
+  }
+  console.log(`[mcp] ${by} asked for a restart`);
+  setTimeout(restartApp, PROGRAM_RESTART_MS);
+}
+
+/** A page kept the app from closing: the program is told when it asks (`clew_updates`). */
+function programRestartRefused(why) {
+  console.warn(`[mcp] the restart ${programRestart.by} asked for did not happen: ${why}`);
+  lastProgramRestart = { ...programRestart, done: false, why };
+  programRestart = null;
+  reopenNote.clear();
+}
+
+/** At start: whether a program asked for it, and what was open then. */
+function startedForProgram() {
+  reopenNote = createReopenNote(path.join(app.getPath('userData'), 'restart.json'));
+  const note = reopenNote.take();
+  if (!note) return;
+  vaultToReopen = note.vaultId;
+  yaqatwTab = note.tab;
+  lastProgramRestart = { at: note.at, by: note.by, done: true };
+}
+
+ipcMain.handle('programs:reopen', (event) => {
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame || frame.origin !== sites.main.origin) return null;
+  const id = vaultToReopen;
+  vaultToReopen = null;
+  return id;
+});
 
 // ---------------------------------------------------------------------------------------------
 // About
@@ -798,17 +854,59 @@ const appPages = () =>
   [webContents.getFocusedWebContents(), tabs?.active(), ...webContents.getAllWebContents()].filter(
     (c) => c && appSession && c.session === appSession,
   );
+const askPage = createAsk(ipcMain);
+/** Clew's page in front, else its first: every tab has the same vault open. */
+const clewPage = () => {
+  const pages = tabs ? [tabs.active(), tabs.main()] : [mainContents()];
+  return pages.find((c) => c && !c.isDestroyed() && !c.isLoadingMainFrame()) ?? null;
+};
+const clewTools = createClewTools({
+  allowed: (what) => (what === 'restart' ? settingsNow().mcpRestart : settingsNow().mcpSettings),
+  updates: updatesSnapshot,
+  check: checkAllUpdates,
+  ask: (method, args) => askPage(clewPage(), method, args),
+  busy: () => ({ leaving: leaving || programRestart !== null, words: wordWindows.size, calls: mcp.calls() }),
+  restart: restartForProgram,
+  last: () => lastProgramRestart,
+});
+/** yaqatw's tools as it last gave them, for the first moments of the next start. */
+const toolsSeen = {
+  file: () => path.join(app.getPath('userData'), 'local-api', 'yaqatw-tools.json'),
+  read() {
+    try {
+      return JSON.parse(fs.readFileSync(toolsSeen.file(), 'utf8'));
+    } catch {
+      return null;
+    }
+  },
+  write(list) {
+    fs.mkdirSync(path.dirname(toolsSeen.file()), { recursive: true });
+    fs.writeFileSync(`${toolsSeen.file()}.tmp`, JSON.stringify(list));
+    fs.renameSync(`${toolsSeen.file()}.tmp`, toolsSeen.file());
+  },
+};
+const yaqatwTools = createYaqatwTools({ origin: sites.list.find((s) => s.name === 'yaqatw')?.origin, pages: appPages });
 const mcp = createMcp({
+  own: clewTools,
+  remember: toolsSeen,
   version: app.getVersion(),
-  yaqatw: createYaqatwTools({ origin: sites.list.find((s) => s.name === 'yaqatw')?.origin, pages: appPages }),
+  yaqatw: yaqatwTools,
   // Off until the user turns it on (Settings › General).
   enabled: () => settingsNow().mcp,
 });
 
-/** What Settings › General shows of MCP: the switch and the address. */
+/** What Settings › General shows of MCP: the switches and the address. */
 function mcpSnapshot() {
   const port = api?.status().port || localApiPort();
-  return { on: settingsNow().mcp, url: `http://127.0.0.1:${port}/mcp` };
+  const { mcp: on, mcpRestart: restart, mcpSettings: settings } = settingsNow();
+  return { on, restart, settings, url: `http://127.0.0.1:${port}/mcp` };
+}
+
+/** What programs may do in Clew itself (`clew-tools.js`): `restart`, `settings`. */
+function setMcpMay(what, on) {
+  const key = { restart: 'mcpRestart', settings: 'mcpSettings' }[what];
+  if (key) appSettings.set({ [key]: Boolean(on) });
+  return mcpSnapshot();
 }
 
 function setMcp(on) {
@@ -1622,7 +1720,16 @@ function createMainWindow() {
   });
   if (TABS) {
     // After the tray's close handler above: a close that only hides leaves the tabs alone.
-    tabs = tabsModule.createTabs({ win: mainWindow, webPreferences, mainUrl: sites.mainUrl });
+    tabs = tabsModule.createTabs({
+      win: mainWindow,
+      webPreferences,
+      mainUrl: sites.mainUrl,
+      alsoLoad: () => {
+        const at = yaqatwTab;
+        yaqatwTab = null;
+        return at;
+      },
+    });
     tabs.settle = settle;
     tabs.start();
     // Shown once Clew is there, not when the strip is.
@@ -1714,6 +1821,12 @@ function endingSession(event) {
  * quit without a word. The user decides instead.
  */
 function askBeforeUnload(contents, event) {
+  // Nobody may be there to answer: the page stays, and the program is told.
+  if (programRestart) {
+    programRestartRefused('a page of Clew says some changes may not be saved yet, so it was kept open.');
+    unloadRefused?.();
+    return;
+  }
   const win = BrowserWindow.fromWebContents(contents);
   const opts = {
     type: 'question',
@@ -1760,6 +1873,7 @@ function leaveApp(done) {
       if (!closed) {
         leaving = false;
         quitting = false;
+        if (programRestart) programRestartRefused('a window of Clew was kept open.');
         return;
       }
       return stopServices().finally(() => {
@@ -1811,6 +1925,7 @@ app.whenReady().then(async () => {
   appSettings = createAppSettings(path.join(app.getPath('userData'), 'desktop-settings.json'));
   // A smoke run's profile is thrown away: MCP on, for its checks (Settings' check turns it off and on).
   if (SMOKE) appSettings.set({ mcp: true });
+  startedForProgram();
   appSession = session.fromPartition(PARTITION);
   serveWordHost(appSession);
   if (SITE_UPDATES) activateSiteUpdates();
@@ -1856,6 +1971,7 @@ app.whenReady().then(async () => {
       mcp: {
         snapshot: mcpSnapshot,
         setOn: setMcp,
+        setMay: setMcpMay,
         pair: pairMcpProgram,
       },
       appPrefs: {

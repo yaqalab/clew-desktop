@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('tools', {
   forgetClient: (id) => ipcRenderer.invoke('tools:forget-client', id),
   mcp: () => ipcRenderer.invoke('tools:mcp'),
   setMcp: (on) => ipcRenderer.invoke('tools:set-mcp', on),
+  setMcpMay: (what, on) => ipcRenderer.invoke('tools:set-mcp-may', what, on),
   pairMcp: (name) => ipcRenderer.invoke('tools:mcp-pair', name),
   wipePlan: () => ipcRenderer.invoke('tools:wipe-plan'),
   wipe: (opts) => ipcRenderer.invoke('tools:wipe-run', opts),

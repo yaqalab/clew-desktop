@@ -43,12 +43,14 @@ const labelOf = (tab) => labelFor(tab.title, tab.url, app.name);
  * @param {() => object} opts.webPreferences what every Clew page gets
  * @param {string} opts.mainUrl Clew's address
  * @param {(contents: import('electron').WebContents) => void} [opts.onTabCreated]
+ * @param {() => number | null} [opts.alsoLoad] asked when a layout is brought back: the place of a
+ *        tab to load at once though it is not in front
  */
-function createTabs({ win, webPreferences, mainUrl, onTabCreated }) {
+function createTabs({ win, webPreferences, mainUrl, onTabCreated, alsoLoad = () => null }) {
   /**
    * `loaded` is false for a tab brought back from the vault's saved layout and not visited yet:
    * its page loads the first time it comes to the front, as a browser restores tabs.
-   * @type {{ id: number, view: WebContentsView, url: string, title: string, loaded: boolean }[]}
+   * @type {{ id: number, view: WebContentsView, url: string, title: string, loaded: boolean, ran?: boolean }[]}
    */
   const tabs = [];
   let active = null;
@@ -59,7 +61,8 @@ function createTabs({ win, webPreferences, mainUrl, onTabCreated }) {
   let quiet = false;
   const strip = win.webContents;
 
-  const alive = (tab) => !tab.view.webContents.isDestroyed();
+  /** A closed tab's view has no page left, or a destroyed one. */
+  const alive = (tab) => tab.view.webContents?.isDestroyed() === false;
   const byContents = (contents) => tabs.find((t) => t.view.webContents === contents) ?? null;
   const hashOf = (url) => {
     try {
@@ -263,15 +266,39 @@ function createTabs({ win, webPreferences, mainUrl, onTabCreated }) {
     );
   }
 
-  /** Closes every tab but the first (`keepFirst`) or all of them; false when one stayed. */
+  /** Puts back, in their places, the tabs of `before` that closed; those that ran load again. */
+  function bringBack(before, front) {
+    let shown = front;
+    before.forEach((tab, at) => {
+      if (alive(tab)) return;
+      const again = add(tab.url, { activate: false, lazy: true, title: tab.title });
+      tabs.splice(tabs.indexOf(again), 1);
+      tabs.splice(at, 0, again);
+      if (tab === front) shown = again;
+      if (tab.ran) load(again);
+    });
+    activate(shown, { focus: false });
+  }
+
+  /**
+   * Closes every tab but the first (`keepFirst`) or all of them; false when one stayed. When all
+   * were to close (the window's, a quit), one that stays keeps Clew as it was: no other is asked,
+   * and those closed before it come back.
+   */
   async function closeTabs({ keepFirst = false, settle } = {}) {
     const going = keepFirst ? tabs.slice(1) : tabs.slice();
+    const front = active;
+    // Each comes to the front as the one before it closes, which loads it: noted before that.
+    for (const tab of going) tab.ran = tab.loaded;
     let all = true;
     quiet = true;
     try {
       for (const tab of going) {
-        if (!(await closeTab(tab, settle))) all = false;
+        if (await closeTab(tab, settle)) continue;
+        all = false;
+        if (!keepFirst) break;
       }
+      if (!all && !keepFirst && !win.isDestroyed()) bringBack(going, front);
     } finally {
       quiet = false;
     }
@@ -349,6 +376,11 @@ function createTabs({ win, webPreferences, mainUrl, onTabCreated }) {
     active: () => (active && alive(active) ? active.view.webContents : null),
     /** Every loaded tab's page (one never visited has nothing to settle or reload). */
     contents: () => tabs.filter((t) => alive(t) && t.loaded).map((t) => t.view.webContents),
+    /** The place in the strip of the tab whose page is `contents`, or null. */
+    placeOf(contents) {
+      const at = tabs.indexOf(byContents(contents));
+      return at < 0 ? null : at;
+    },
     /** Whether `contents` is a tab's page, or the one being made now. */
     owns: (contents) => creating || Boolean(byContents(contents)),
 
@@ -383,6 +415,8 @@ function createTabs({ win, webPreferences, mainUrl, onTabCreated }) {
       }
       const front = placed[Number.isInteger(activeAt) ? activeAt : 0];
       if (front && front !== active) activate(front);
+      const also = placed[alsoLoad() ?? -1];
+      if (also) load(also);
       return true;
     },
 

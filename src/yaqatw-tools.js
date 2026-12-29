@@ -17,11 +17,16 @@
 const LIST_MS = 20000;
 // A program that connects must not wait long for a yaqatw that does not answer.
 const HELLO_MS = 3000;
+// How long a yaqatw still loading is waited for: a tool call, and the list a program connects with.
+const READY_MS = 45000;
+const READY_LIST_MS = 10000;
 // A tool can run analyses on the whole project.
 const CALL_MS = 10 * 60000;
 
 const UNREACHABLE = 'yaqatw is not open: ask the user to open Clew, unlock it and open a transcript, or to open a Word document with yaqatw, then try again.';
 const OUTDATED = 'The yaqatw in Clew has no tools for other programs yet: update it.';
+const SILENT = 'yaqatw did not answer in time.';
+const STARTING = 'yaqatw is still starting: try again in a moment.';
 const CANCELLED = 'Cancelled.';
 
 /** The script run in the page: sends one request to its yaqatw frame, resolves with the answer. */
@@ -54,7 +59,7 @@ function rpcScript({ origin, id, method, args, timeoutMs }) {
  * @param {() => Iterable<object>} opts.pages  webContents to look in, preferred first
  * @param {() => string} [opts.newId]
  */
-function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CALL_MS }) {
+function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CALL_MS, helloMs = HELLO_MS, readyMs = READY_MS }) {
   let n = 0;
   const nextId = newId ?? (() => `mcp-${process.pid}-${++n}`);
 
@@ -71,6 +76,42 @@ function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CA
     return null;
   }
 
+  /** yaqatw's frame in `top`, as one is told from another. */
+  const frameOf = (top) => {
+    const f = (top.frames ?? []).find((x) => x.origin === origin);
+    return f ? `${f.processId}:${f.routingId}` : '';
+  };
+  /** The frame whose yaqatw has answered. */
+  let answered = null;
+
+  /**
+   * Waits until the yaqatw there now has answered once. A request sent while its page still loads
+   * is lost, and a tool call would then wait for its answer to the end of its ten minutes.
+   */
+  async function ready(ms, signal) {
+    const end = Date.now() + ms;
+    for (;;) {
+      if (signal?.aborted) throw new Error(CANCELLED);
+      const top = find();
+      if (!top) throw new Error(UNREACHABLE);
+      const frame = frameOf(top);
+      if (frame === answered) return;
+      const silent = await rpc('toolInstructions', [], Math.min(helloMs, Math.max(1, end - Date.now()))).then(
+        () => false,
+        (err) => {
+          if (err.message === UNREACHABLE) throw err;
+          // Any other error is an answer, also that of a yaqatw which does not know the question.
+          return err.message === SILENT;
+        },
+      );
+      if (!silent) {
+        answered = frame;
+        return;
+      }
+      if (Date.now() >= end) throw new Error(STARTING);
+    }
+  }
+
   async function rpc(method, args, timeoutMs) {
     const top = find();
     if (!top) throw new Error(UNREACHABLE);
@@ -83,7 +124,7 @@ function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CA
     }
     if (!answer || typeof answer !== 'object') throw new Error(UNREACHABLE);
     if (answer.error === 'no-frame') throw new Error(UNREACHABLE);
-    if (answer.error === 'timeout') throw new Error('yaqatw did not answer in time.');
+    if (answer.error === 'timeout') throw new Error(SILENT);
     if (answer.error !== undefined) {
       if (/^Unknown method/.test(answer.error)) throw new Error(OUTDATED);
       throw new Error(answer.error);
@@ -101,7 +142,7 @@ function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CA
    * yaqatw without `cancelTool` lets the tool run to its end, its answer dropped.
    */
   async function callTool(name, args, client, { signal } = {}) {
-    if (signal?.aborted) throw new Error(CANCELLED);
+    await ready(readyMs, signal);
     const callId = nextId();
     const stop = () => {
       rpc('cancelTool', [callId], listMs).catch(() => {});
@@ -117,11 +158,14 @@ function createYaqatwTools({ origin, pages, newId, listMs = LIST_MS, callMs = CA
   }
 
   return {
-    listTools: (client) => rpc('listTools', [options(client)], listMs),
+    async listTools(client) {
+      await ready(Math.min(readyMs, READY_LIST_MS));
+      return rpc('listTools', [options(client)], listMs);
+    },
     callTool,
     instructions: () => rpc('toolInstructions', [], HELLO_MS),
     find,
   };
 }
 
-module.exports = { createYaqatwTools, rpcScript, UNREACHABLE, OUTDATED, CANCELLED };
+module.exports = { createYaqatwTools, rpcScript, UNREACHABLE, OUTDATED, STARTING, CANCELLED };

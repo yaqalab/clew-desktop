@@ -812,6 +812,8 @@ window.tools.word().then(renderWord);
 function renderMcp(m) {
   if (!m) return;
   $('mcp-on').checked = m.on;
+  $('mcp-restart').checked = m.restart;
+  $('mcp-settings').checked = m.settings;
   $('mcp-url').textContent = m.url;
   // Off: only the switch; a setup shown earlier goes too.
   $('mcp-details').hidden = !m.on;
@@ -821,6 +823,12 @@ function renderMcp(m) {
 $('mcp-on').addEventListener('change', async () => {
   renderMcp(await run(() => window.tools.setMcp($('mcp-on').checked)));
 });
+for (const what of ['restart', 'settings']) {
+  const box = $(`mcp-${what}`);
+  box.addEventListener('change', async () => {
+    renderMcp(await run(() => window.tools.setMcpMay(what, box.checked)));
+  });
+}
 $('mcp-url-copy').addEventListener('click', () => window.tools.copy($('mcp-url').textContent));
 
 async function pairMcp() {

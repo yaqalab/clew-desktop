@@ -8,7 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createLocalApi, createClients } = require('../src/local-api');
 const { createMcp, wireNames, PROTOCOLS, OFF_MESSAGE } = require('../src/mcp');
-const { createYaqatwTools, rpcScript, UNREACHABLE, OUTDATED, CANCELLED } = require('../src/yaqatw-tools');
+const { createYaqatwTools, rpcScript, UNREACHABLE, OUTDATED, STARTING, CANCELLED } = require('../src/yaqatw-tools');
 
 const quiet = { log() {}, warn() {} };
 
@@ -397,6 +397,7 @@ test('the bridge asks the first page with a yaqatw frame, as the program', async
   const asked = [];
   const without = fakePage(() => assert.fail('no frame here'), { frame: false });
   const withFrame = fakePage((method, args) => {
+    if (method === 'toolInstructions') return '';
     // Made in the page's context: compared as data.
     asked.push(JSON.parse(JSON.stringify({ method, args })));
     return method === 'listTools' ? TOOLS : { ok: true, text: 'fine', summary: '', truncated: false };
@@ -432,7 +433,7 @@ test('the bridge: readable failures', async () => {
     message: 'No project is open.',
   });
 
-  const silent = fakePage(() => new Promise(() => {}));
+  const silent = fakePage((method) => (method === 'toolInstructions' ? '' : new Promise(() => {})));
   await assert.rejects(createYaqatwTools({ origin: ORIGIN, pages: () => [silent.contents], listMs: 30 }).listTools('x'), {
     message: /did not answer in time/,
   });
@@ -441,10 +442,31 @@ test('the bridge: readable failures', async () => {
   await assert.rejects(createYaqatwTools({ origin: ORIGIN, pages: () => [gone] }).listTools('x'), { message: UNREACHABLE });
 });
 
+test('the bridge: a call made while yaqatw still loads waits for it, and is not lost', async () => {
+  let up = false;
+  const asked = [];
+  const page = fakePage((method) => {
+    // Nobody listens yet in a page still loading: what is sent then is never answered.
+    if (!up) return new Promise(() => {});
+    asked.push(method);
+    return method === 'callTool' ? { ok: true, text: 'fine' } : '';
+  });
+  const over = { origin: ORIGIN, pages: () => [page.contents], helloMs: 20 };
+  setTimeout(() => (up = true), 70);
+  const tools = createYaqatwTools({ ...over, readyMs: 5000 });
+  assert.equal((await tools.callTool('a', {}, 'x')).text, 'fine');
+  // Asked once only: the next call goes straight.
+  await tools.callTool('a', {}, 'x');
+  assert.deepEqual(asked, ['toolInstructions', 'callTool', 'callTool']);
+  up = false;
+  await assert.rejects(createYaqatwTools({ ...over, readyMs: 60 }).callTool('a', {}, 'x'), { message: STARTING });
+});
+
 test('the bridge: a stopped call asks yaqatw to stop it, under the call\u2019s id', async () => {
   const asked = [];
   let letGo;
   const page = fakePage((method, args) => {
+    if (method === 'toolInstructions') return '';
     asked.push(JSON.parse(JSON.stringify({ method, args })));
     if (method === 'callTool') return new Promise((resolve) => (letGo = resolve));
     if (method === 'cancelTool') {

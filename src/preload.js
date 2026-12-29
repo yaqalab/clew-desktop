@@ -163,6 +163,29 @@ ipcRenderer.on('alefa:settle', (_event, id) => {
   );
 });
 
+/**
+ * For the programs the user paired (MCP), Clew's top page only: the desktop asks the page which
+ * vault is open, and its settings (`src/ask-page.js`), and after a restart one of them asked for,
+ * tells it once which vault was open (`src/reopen-note.js`).
+ */
+let answerPrograms = null;
+const programs = Object.freeze({
+  /** `fn(method, args)` answers; what it throws is said to the program. */
+  answer: (fn) => {
+    if (typeof fn === 'function') answerPrograms = fn;
+  },
+  reopen: () => ipcRenderer.invoke('programs:reopen'),
+});
+ipcRenderer.on('programs:ask', async (_event, id, method, args) => {
+  let answer;
+  try {
+    answer = answerPrograms ? { ok: true, value: await answerPrograms(method, args) } : { ok: false, old: true };
+  } catch (err) {
+    answer = { ok: false, error: String(err?.message ?? err) };
+  }
+  ipcRenderer.send('programs:answer', id, answer);
+});
+
 if (info && info.origins.includes(location.origin)) {
   contextBridge.exposeInMainWorld(
     'alefaDesktop',
@@ -183,6 +206,7 @@ if (info && info.origins.includes(location.origin)) {
       },
       ...(location.origin === info.folderOrigin ? { folder, ocr, projectFolder } : {}),
       ...(info.tabs && location.origin === info.folderOrigin && process.isMainFrame ? { tabs } : {}),
+      ...(location.origin === info.folderOrigin && process.isMainFrame ? { programs } : {}),
       ...(info.db ? { db } : {}),
     }),
   );

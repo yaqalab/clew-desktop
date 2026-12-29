@@ -83,6 +83,9 @@ way. Use it if the app does not suit your computer, or alongside it.
   Claude Code, use yaqatw's tools over MCP. It reads only the documents you have cleared for AI, and
   what it proposes waits for your review. It can import files from a project's Word folder only if
   you allow it there, each time or once for all; what it imports stays closed to AI until you clear it.
+  Two more switches there, also off until you turn them on, let it **update and restart Clew** (while
+  you are away, say; Clew opens your vault again only if this computer remembers it) and **see and
+  change Clew's settings**.
 - **Zoom**: Ctrl+= / Ctrl+− / Ctrl+0, or Ctrl + mouse wheel.
 - **Help › About** shows the app's version and the build of Clew and yaqatw inside it.
 

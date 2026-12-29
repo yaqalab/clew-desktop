@@ -81,9 +81,9 @@ class Tools {
    * @param {{ snapshot: () => object, install: () => Promise<object>, remove: () => Promise<object>,
    *          forgetClient: (id: string) => object }} [opts.word]  Yaqatw for Word and the programs
    *        connected to the local API, that Settings › General shows (main.js)
-   * @param {{ snapshot: () => object, setOn: (on: boolean) => object, pair: (name: string) => object }} [opts.mcp]
-   *        MCP for the programs the user pairs: the switch, and pairing one with its setups to
-   *        copy (main.js, `mcp-setup.js`)
+   * @param {{ snapshot: () => object, setOn: (on: boolean) => object, setMay: (what: string, on: boolean) => object, pair: (name: string) => object }} [opts.mcp]
+   *        MCP for the programs the user pairs: the switch, what they may do in Clew itself, and
+   *        pairing one with its setups to copy (main.js, `mcp-setup.js`)
    * @param {{ snapshot: () => object, setDevTools: (on: boolean) => object }} [opts.appPrefs]  the
    *        app's own preferences that Settings › General shows (main.js, `app-settings.js`)
    * @param {{ snapshot: () => object, move: () => Promise<object>, open: () => Promise<string> }} [opts.folder]
@@ -404,6 +404,7 @@ class Tools {
     handle('tools:forget-client', (id) => this.word?.forgetClient(String(id)) ?? null);
     handle('tools:mcp', () => this.mcp?.snapshot() ?? null);
     handle('tools:set-mcp', (on) => this.mcp?.setOn(Boolean(on)) ?? null);
+    handle('tools:set-mcp-may', (what, on) => this.mcp?.setMay(String(what ?? ''), Boolean(on)) ?? null);
     handle('tools:mcp-pair', (name) => this.mcp?.pair(String(name ?? '')) ?? null);
     handle('tools:wipe-plan', () => this.wipe?.plan() ?? null);
     handle('tools:wipe-run', (opts) => this.wipe?.run(opts && typeof opts === 'object' ? opts : {}) ?? null);
