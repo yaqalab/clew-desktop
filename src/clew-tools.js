@@ -8,6 +8,8 @@
  *   "See and change Clew's settings" (Settings › General, both off until the user turns them on).
  *   The settings are read under that switch too: they say how a person works.
  *
+ * Clew's page brings tools of its own beside these, such as its manuscripts' (`page-tools.js`).
+ *
  * The user may be away from the computer, so a restart is refused, unless asked for `anyway`,
  * when it would leave Clew where no program reaches it (a vault this computer does not remember
  * asks its passphrase) or would close something (a Word window, a call still running).
@@ -77,7 +79,9 @@ const TOOLS = [
 ];
 
 const INSTRUCTIONS =
-  'The tools whose names start with "clew_" are Clew’s own: its updates, restarting it, its settings.';
+  'The tools whose names start with "clew_" are Clew’s own: its updates, restarting it, its settings, and the manuscripts ' +
+  'the user writes there. A manuscript is the user’s: change only what they asked for, cite only sources they have, and put ' +
+  'results in linked (clew_result_insert), so that they stay the ones yaqatw computed.';
 
 /** How long `clew_updates` waits for a check; a large download goes on after it. */
 const CHECK_MS = 45000;
@@ -85,6 +89,7 @@ const CHECK_MS = 45000;
 const SWITCHES = {
   restart: 'Update and restart Clew',
   settings: 'See and change Clew’s settings',
+  manuscripts: 'Read and write manuscripts',
 };
 const offText = (what) =>
   `The user does not let programs do this now: they can turn on “${SWITCHES[what]}” in Clew, Settings, General ` +
@@ -135,15 +140,17 @@ function lastLine(last) {
 
 /**
  * @param {object} opts
- * @param {(what: 'restart' | 'settings') => boolean} opts.allowed  the user's switches
+ * @param {(what: 'restart' | 'settings' | 'manuscripts') => boolean} opts.allowed  the user's switches
  * @param {() => object} opts.updates  main.js `updatesSnapshot`
  * @param {() => Promise<unknown>} opts.check  looks for updates, and downloads them
  * @param {(method: string, args?: unknown) => Promise<unknown>} opts.ask  Clew's page (`ask-page.js`)
  * @param {() => { leaving: boolean, words: number, calls: number }} opts.busy  what a restart would close
  * @param {(by: string, vaultId: string | null) => Promise<void>} opts.restart  restarts once this is answered
  * @param {() => { at: number, by: string, done: boolean, why?: string } | null} opts.last
+ * @param {{ list: () => Promise<object[]>, call: (name: string, args: object, client: string) => Promise<{ text: string, isError: boolean }> }} [opts.page]
+ *        the tools Clew's page gives (`page-tools.js`)
  */
-function createClewTools({ allowed, updates, check, ask, busy, restart, last, checkMs = CHECK_MS }) {
+function createClewTools({ allowed, updates, check, ask, busy, restart, last, page = null, checkMs = CHECK_MS }) {
   async function readUpdates(args) {
     if (args.check !== false) {
       let timer = 0;
@@ -251,12 +258,15 @@ function createClewTools({ allowed, updates, check, ask, busy, restart, last, ch
 
   return {
     instructions: INSTRUCTIONS,
-    tools: TOOLS,
-    has: (name) => Object.hasOwn(RUN, name),
+    tools: async () => [...TOOLS, ...((await page?.list()) ?? [])],
+    // No tool of yaqatw starts so; one the page does not have is said by `page-tools.js`.
+    has: (name) => Object.hasOwn(RUN, name) || (page !== null && name.startsWith('clew_')),
     /** One call: its answer, as MCP content. */
     async call(name, args, client) {
       try {
-        return await RUN[name](args, client);
+        if (Object.hasOwn(RUN, name)) return await RUN[name](args, client);
+        const said = await page.call(name, args, client);
+        return said.isError ? refused(said.text) : text(said.text);
       } catch (err) {
         return refused(err?.message || 'Clew could not answer.');
       }
@@ -264,4 +274,4 @@ function createClewTools({ allowed, updates, check, ask, busy, restart, last, ch
   };
 }
 
-module.exports = { createClewTools, offText, TOOLS };
+module.exports = { createClewTools, offText, SWITCHES, TOOLS };

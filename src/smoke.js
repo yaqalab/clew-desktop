@@ -797,6 +797,73 @@ async function run(win, ses, server, tools, folder, db, api, shell = {}) {
       });
     }
 
+    await check('MCP: a paired program writes a manuscript in Clew and exports it', async () => {
+      const url = `http://127.0.0.1:${api.status().port}/mcp`;
+      const auth = { authorization: `Bearer ${api.clients.add('Smoke Writer').token}`, accept: 'application/json, text/event-stream' };
+      const rpc = async (method, params) => (await programPost(url, { jsonrpc: '2.0', id: 1, method, params }, auth)).body;
+      const call = async (name, args) => {
+        const { result, error } = await rpc('tools/call', { name, arguments: args });
+        assert(result && !result.isError, `${name}: ${error?.message ?? result?.content[0]?.text}`);
+        return result.content[0].text;
+      };
+      // A new vault, through Clew's own screens.
+      await js("location.hash = ''");
+      const made = await js(`(async () => {
+        const until = async (find) => {
+          for (let i = 0; i < 300; i++) { const e = find(); if (e) return e; await new Promise((r) => setTimeout(r, 100)); }
+          throw new Error('not there: ' + find);
+        };
+        const button = (name) => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === name && !b.disabled);
+        const type = (e, v) => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v);
+          e.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        try {
+          (await until(() => button('New vault'))).click();
+          await until(() => document.querySelectorAll('input[type=password]').length === 2);
+          type(document.querySelector('form input:not([type=password]):not([type=checkbox])'), 'Smoke vault');
+          for (const e of document.querySelectorAll('input[type=password]')) type(e, 'correct horse battery staple 2026');
+          (await until(() => button('Create'))).click();
+          await until(() => document.querySelector('[data-testid=recovery-key]'));
+          document.querySelector('input[type=checkbox]').click();
+          (await until(() => button('Continue'))).click();
+          await until(() => !document.querySelector('[data-testid=recovery-key]'));
+          return 'made';
+        } catch (e) { return String(e.message) + ' | ' + document.body.innerText.slice(0, 300); }
+      })()`);
+      assert(made === 'made', `no vault: ${made}`);
+      let names = [];
+      for (let i = 0; i < 20 && !names.includes('clew_manuscripts'); i++) {
+        names = ((await rpc('tools/list')).result?.tools ?? []).map((t) => t.name);
+        await wait(500);
+      }
+      if (!names.includes('clew_manuscripts')) return 'this Clew has no such tools yet (older build)';
+      const created = await call('clew_manuscript_create', {
+        title: 'Smoke manuscript',
+        sections: [{ title: 'Method', text: 'Nine documents were read.' }],
+        note: 'a smoke run',
+      });
+      const ms = /ms-[\w-]+/.exec(created)?.[0];
+      const sec = /sec-[\w-]+/.exec(created)?.[0];
+      assert(ms && sec, `no ids: ${created}`);
+      await call('clew_section_edit', { section: sec, edits: [{ old_text: 'Nine', new_text: 'Ten' }] });
+      const read = await call('clew_section_read', { section: sec });
+      assert(read.includes('Ten documents were read.'), `read: ${read}`);
+      const invented = (await rpc('tools/call', { name: 'clew_section_edit', arguments: { section: sec, append: 'So it is [@nobody2020].' } })).result;
+      assert(invented?.isError, `an invented reference was taken: ${JSON.stringify(invented)}`);
+      const changes = await call('clew_manuscript_changes', { manuscript: ms });
+      assert(changes.includes('Smoke Writer'), `changes: ${changes}`);
+      const fs = require('node:fs');
+      const files = [];
+      for (const format of ['word', 'markdown']) {
+        const name = /as “([^”]+)”/.exec(await call('clew_manuscript_export', { manuscript: ms, format }))?.[1];
+        const bytes = fs.readFileSync(require('node:path').join(app.getPath('downloads'), name ?? '?'));
+        assert(format === 'word' ? bytes.subarray(0, 2).toString() === 'PK' : bytes.toString('utf8').includes('Ten documents'), `${name} is not what was asked`);
+        files.push(`${name} (${bytes.length} bytes)`);
+      }
+      return `${names.filter((n) => n.startsWith('clew_')).length} tools of Clew; ${files.join(', ')}`;
+    });
+
     await check('no uncaught errors in any page or frame during the run', async () => {
       await wait(1500);
       const uncaught = pageErrors.filter((m) => /Uncaught|Invalid hook call/i.test(m));

@@ -194,11 +194,17 @@ All of it is in [sites.config.json](../sites.config.json). A third app is one mo
     Clew's preferences, by name. Which ones, and what each takes, is Clew's to say (its
     `docs/47` §7); the app asks its page through `window.alefaDesktop.programs`
     ([src/ask-page.js](../src/ask-page.js)).
+  - **Those Clew's page gives** ([src/page-tools.js](../src/page-tools.js)), only with *Read and
+    write manuscripts* ticked: the manuscripts, their linked results and their references. Clew
+    says what they are and does them (its `docs/65`), so a new one needs no new app. The last list
+    is kept in `local-api/clew-tools.json` in the profile. A call goes to the tab where what it
+    changes is open. A file it makes (Word or Markdown) is saved in Downloads, never over another,
+    and the program is told only its name.
 
   MCP is **off by default**: until the user ticks *Let paired programs use yaqatw's tools* in
   Settings › General (`mcp` in `desktop-settings.json`), every request gets error `-32001`
-  saying where to turn it on. The two ticks above are in the same section, off by default too
-  (`mcpRestart`, `mcpSettings`). There also the user pairs a program by its name; its
+  saying where to turn it on. The three ticks above are in the same section, off by default too
+  (`mcpRestart`, `mcpSettings`, `mcpManuscripts`). There also the user pairs a program by its name; its
   token is shown once, inside the setups to copy ([src/mcp-setup.js](../src/mcp-setup.js)). A
   client that takes a URL and a header:
   `claude mcp add --transport http clew http://127.0.0.1:47830/mcp --header "Authorization: Bearer <token>"`.

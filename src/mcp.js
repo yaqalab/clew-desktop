@@ -23,7 +23,7 @@
  * Clew Desktop. A yaqatw from before answers without `names`: tool names then go out here with
  * `_` for yaqatw's `.` (`documents.read` → `documents_read`), which every client accepts.
  *
- * Clew's own tools (`clew-tools.js`: its updates, a restart, its settings) are listed after
+ * Clew's own tools (`clew-tools.js`: its updates, a restart, its settings, its manuscripts) are listed after
  * yaqatw's and answered here. The last list yaqatw gave is kept for the next start (`remember`):
  * a program that connects while Clew has just restarted, yaqatw not open yet, still gets it whole.
  */
@@ -142,7 +142,7 @@ function toolResult(r) {
  *        readable message when it cannot; stops the call when the signal fires
  * @param {string} [opts.version]  the app's version, for `serverInfo`
  * @param {() => boolean} [opts.enabled]  the user's switch: off, every request is refused
- * @param {{ tools: object[], instructions: string, has: (name: string) => boolean,
+ * @param {{ tools: () => Promise<object[]>, instructions: string, has: (name: string) => boolean,
  *           call: (name: string, args: object, client: string) => Promise<object> }} [opts.own]
  *        Clew's own tools
  * @param {{ read: () => object[] | null, write: (tools: object[]) => void }} [opts.remember]
@@ -255,7 +255,7 @@ function createMcp({ yaqatw, version = '0.0.0', log = console, enabled = () => t
       };
     },
     ping: () => ({}),
-    'tools/list': async (_params, client) => ({ tools: [...(await list(client)), ...(own?.tools ?? [])] }),
+    'tools/list': async (_params, client) => ({ tools: [...(await list(client)), ...((await own?.tools()) ?? [])] }),
     'tools/call': async (params, client, ctx) => {
       calls++;
       try {
