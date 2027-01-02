@@ -21,6 +21,8 @@ const DEFAULTS = Object.freeze({
   mcpRestart: false,
   /** They may also see and change Clew's settings. */
   mcpSettings: false,
+  /** They may also read and write the manuscripts (`page-tools.js`). */
+  mcpManuscripts: false,
   /** The folders chosen for yaqatw projects (`project-folder-ipc.js`): id → path. */
   projectFolders: Object.freeze({}),
 });

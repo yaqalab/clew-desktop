@@ -19,7 +19,8 @@ const { createWordPlugin } = require('./word-plugin');
 const { createWordBridge } = require('./word-bridge');
 const { createAppSettings } = require('./app-settings');
 const { createMcp } = require('./mcp');
-const { createClewTools } = require('./clew-tools');
+const { createPageTools } = require('./page-tools');
+const { createClewTools, offText } = require('./clew-tools');
 const { createAsk } = require('./ask-page');
 const { createReopenNote } = require('./reopen-note');
 const { mcpSetups, stdioScript } = require('./mcp-setup');
@@ -860,8 +861,27 @@ const clewPage = () => {
   const pages = tabs ? [tabs.active(), tabs.main()] : [mainContents()];
   return pages.find((c) => c && !c.isDestroyed() && !c.isLoadingMainFrame()) ?? null;
 };
+/** Clew's pages that answer, the one `clewPage` gives first. */
+const clewPages = () => {
+  const first = clewPage();
+  const origin = sites.main.origin;
+  const others = appPages().filter((c) => !c.isDestroyed() && !c.isLoadingMainFrame() && c.getURL().startsWith(`${origin}/`));
+  return first ? [...new Set([first, ...others])] : [];
+};
+/** What programs may do in Clew itself (`clew-tools.js`), and the setting that keeps each. */
+const MCP_MAY = { restart: 'mcpRestart', settings: 'mcpSettings', manuscripts: 'mcpManuscripts' };
+const mcpMay = (what) => Object.hasOwn(MCP_MAY, what) && settingsNow()[MCP_MAY[what]] === true;
 const clewTools = createClewTools({
-  allowed: (what) => (what === 'restart' ? settingsNow().mcpRestart : settingsNow().mcpSettings),
+  allowed: mcpMay,
+  page: createPageTools({
+    known: (may) => Object.hasOwn(MCP_MAY, String(may)),
+    allowed: mcpMay,
+    offText,
+    pages: clewPages,
+    ask: askPage,
+    downloads: () => app.getPath('downloads'),
+    remember: seenTools('clew-tools.json'),
+  }),
   updates: updatesSnapshot,
   check: checkAllUpdates,
   ask: (method, args) => askPage(clewPage(), method, args),
@@ -869,26 +889,28 @@ const clewTools = createClewTools({
   restart: restartForProgram,
   last: () => lastProgramRestart,
 });
-/** yaqatw's tools as it last gave them, for the first moments of the next start. */
-const toolsSeen = {
-  file: () => path.join(app.getPath('userData'), 'local-api', 'yaqatw-tools.json'),
-  read() {
-    try {
-      return JSON.parse(fs.readFileSync(toolsSeen.file(), 'utf8'));
-    } catch {
-      return null;
-    }
-  },
-  write(list) {
-    fs.mkdirSync(path.dirname(toolsSeen.file()), { recursive: true });
-    fs.writeFileSync(`${toolsSeen.file()}.tmp`, JSON.stringify(list));
-    fs.renameSync(`${toolsSeen.file()}.tmp`, toolsSeen.file());
-  },
-};
+/** A list of tools as it was last given, for the first moments of the next start. */
+function seenTools(name) {
+  const file = () => path.join(app.getPath('userData'), 'local-api', name);
+  return {
+    read() {
+      try {
+        return JSON.parse(fs.readFileSync(file(), 'utf8'));
+      } catch {
+        return null;
+      }
+    },
+    write(list) {
+      fs.mkdirSync(path.dirname(file()), { recursive: true });
+      fs.writeFileSync(`${file()}.tmp`, JSON.stringify(list));
+      fs.renameSync(`${file()}.tmp`, file());
+    },
+  };
+}
 const yaqatwTools = createYaqatwTools({ origin: sites.list.find((s) => s.name === 'yaqatw')?.origin, pages: appPages });
 const mcp = createMcp({
   own: clewTools,
-  remember: toolsSeen,
+  remember: seenTools('yaqatw-tools.json'),
   version: app.getVersion(),
   yaqatw: yaqatwTools,
   // Off until the user turns it on (Settings › General).
@@ -898,14 +920,12 @@ const mcp = createMcp({
 /** What Settings › General shows of MCP: the switches and the address. */
 function mcpSnapshot() {
   const port = api?.status().port || localApiPort();
-  const { mcp: on, mcpRestart: restart, mcpSettings: settings } = settingsNow();
-  return { on, restart, settings, url: `http://127.0.0.1:${port}/mcp` };
+  const may = Object.fromEntries(Object.keys(MCP_MAY).map((what) => [what, mcpMay(what)]));
+  return { on: settingsNow().mcp, ...may, url: `http://127.0.0.1:${port}/mcp` };
 }
 
-/** What programs may do in Clew itself (`clew-tools.js`): `restart`, `settings`. */
 function setMcpMay(what, on) {
-  const key = { restart: 'mcpRestart', settings: 'mcpSettings' }[what];
-  if (key) appSettings.set({ [key]: Boolean(on) });
+  if (Object.hasOwn(MCP_MAY, what)) appSettings.set({ [MCP_MAY[what]]: Boolean(on) });
   return mcpSnapshot();
 }
 
@@ -1924,7 +1944,11 @@ function stopServices() {
 app.whenReady().then(async () => {
   appSettings = createAppSettings(path.join(app.getPath('userData'), 'desktop-settings.json'));
   // A smoke run's profile is thrown away: MCP on, for its checks (Settings' check turns it off and on).
-  if (SMOKE) appSettings.set({ mcp: true });
+  if (SMOKE) {
+    appSettings.set({ mcp: true, mcpManuscripts: true });
+    // An exported manuscript goes there.
+    app.setPath('downloads', path.join(app.getPath('userData'), 'downloads'));
+  }
   startedForProgram();
   appSession = session.fromPartition(PARTITION);
   serveWordHost(appSession);

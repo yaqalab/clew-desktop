@@ -809,11 +809,12 @@ window.tools.word().then(renderWord);
 // ---------------------------------------------------------------------------------------------
 // yaqatw's tools for other programs (main.js: the MCP switch, pairing a program here)
 
+const MCP_MAY = ['restart', 'settings', 'manuscripts'];
+
 function renderMcp(m) {
   if (!m) return;
   $('mcp-on').checked = m.on;
-  $('mcp-restart').checked = m.restart;
-  $('mcp-settings').checked = m.settings;
+  for (const what of MCP_MAY) $(`mcp-${what}`).checked = m[what];
   $('mcp-url').textContent = m.url;
   // Off: only the switch; a setup shown earlier goes too.
   $('mcp-details').hidden = !m.on;
@@ -823,7 +824,7 @@ function renderMcp(m) {
 $('mcp-on').addEventListener('change', async () => {
   renderMcp(await run(() => window.tools.setMcp($('mcp-on').checked)));
 });
-for (const what of ['restart', 'settings']) {
+for (const what of MCP_MAY) {
   const box = $(`mcp-${what}`);
   box.addEventListener('change', async () => {
     renderMcp(await run(() => window.tools.setMcpMay(what, box.checked)));

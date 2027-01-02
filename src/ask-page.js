@@ -22,7 +22,7 @@ function failure(message, code) {
 /**
  * @param {{ on(channel: string, fn: (event: { sender: object }, id: number, answer: object) => void): unknown }} ipcMain
  * @param {{ timeoutMs?: number }} [opts]
- * @returns {(contents: object | null, method: string, args?: unknown) => Promise<unknown>}
+ * @returns {(contents: object | null, method: string, args?: unknown, o?: { timeoutMs?: number }) => Promise<unknown>}
  */
 function createAsk(ipcMain, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   let next = 1;
@@ -33,7 +33,7 @@ function createAsk(ipcMain, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     if (w && event.sender === w.contents) w.done(answer);
   });
 
-  return function ask(contents, method, args = null) {
+  return function ask(contents, method, args = null, o = {}) {
     return new Promise((resolve, reject) => {
       if (!contents || contents.isDestroyed?.() || contents.isCrashed?.() || contents.isLoadingMainFrame?.()) {
         reject(failure('Clew is not open.', 'silent'));
@@ -47,7 +47,7 @@ function createAsk(ipcMain, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       const timer = setTimeout(() => {
         end();
         reject(failure('Clew did not answer.', 'silent'));
-      }, timeoutMs);
+      }, o.timeoutMs ?? timeoutMs);
       waiting.set(id, {
         contents,
         done: (answer) => {
